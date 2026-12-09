@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>کلاسیتا | مدرسه هوشمند ایتا</title>
-    <!-- استفاده از Tailwind CSS برای طراحی سریع و زیبا -->
+    <!-- استایل Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700&display=swap" rel="stylesheet">
     <style>
@@ -20,34 +20,84 @@
         <h1 class="text-2xl font-bold text-slate-900">کلاسیتا (ClassIta)</h1>
         <p class="text-sm text-slate-500 mt-1">مدرسه هوشمند در جیب شما</p>
 
-        <div id="user-greeting" class="mt-6 p-4 bg-indigo-50 rounded-xl text-indigo-900 text-sm">
+        <!-- وضعیت اتصال و مشخصات کاربر -->
+        <div id="user-greeting" class="mt-6 p-4 bg-indigo-50 rounded-xl text-indigo-900 text-sm transition-all duration-300">
             در حال اتصال به ایتا و دریافت اطلاعات کاربر...
         </div>
 
+        <!-- دکمه‌های اصلی ماژول‌ها -->
         <div class="mt-6 grid grid-cols-2 gap-3">
-            <button class="p-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition shadow-md shadow-indigo-100 text-sm">
+            <button id="btn-live" class="p-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition shadow-md shadow-indigo-100 text-sm">
                 🎥 کلاس زنده
             </button>
-            <button class="p-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium transition shadow-md shadow-emerald-100 text-sm">
+            <button id="btn-quiz" class="p-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium transition shadow-md shadow-emerald-100 text-sm">
                 📝 آزمون آنلاین
             </button>
         </div>
     </div>
 
-    <!-- اسکریپت اتصال اولیه به ایتا WebApp SDK -->
+    <!-- اسکریپت مینی‌اپ ایتا -->
     <script src="https://st.eitaa.com/js/telegram-web-app.js"></script>
     <script>
-        // خواندن اطلاعات کاربر از طریق ایتا WebApp
-        if (window.Telegram && window.Telegram.WebApp) {
-            const tg = window.Telegram.WebApp;
-            tg.expand();
-            const user = tg.initDataUnsafe?.user;
-            if (user) {
-                document.getElementById('user-greeting').innerHTML = `سلام، <b>${user.first_name || 'کاربر عزیز'}</b>!<br>خوش آمدی به کلاسیتا.`;
-            } else {
-                document.getElementById('user-greeting').innerText = 'خوش آمدید! (اجرا خارج از محیط ایتا)';
+        document.addEventListener("DOMContentLoaded", async () => {
+            const greetingEl = document.getElementById("user-greeting");
+            
+            // شناسایی شیء WebApp (ایتا یا تلگرام)
+            const webApp = window.Eitaa?.WebApp || window.Telegram?.WebApp;
+
+            if (webApp) {
+                try {
+                    webApp.ready();
+                    webApp.expand();
+                } catch (e) {
+                    console.warn("WebApp init warning:", e);
+                }
             }
-        }
+
+            const initData = webApp?.initData;
+
+            // اگر خارج از محیط ایتا اجرا شده باشد
+            if (!initData) {
+                greetingEl.className = "mt-6 p-4 bg-amber-50 text-amber-900 rounded-xl text-sm border border-amber-200";
+                greetingEl.innerHTML = `
+                    <div class="font-medium">حالت پیش‌نمایش مرورگر</div>
+                    <div class="text-xs text-amber-700 mt-1">برنامه خارج از محیط ایتا اجرا شده است.</div>
+                `;
+                return;
+            }
+
+            // ارسال initData معتبر به بک‌اند برای احراز هویت و ذخیره در دیتابیس
+            try {
+                greetingEl.textContent = "در حال اعتبارسنجی نشست کاربری با سرور...";
+                
+                const response = await fetch("/api/auth/eitaa", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ init_data: initData })
+                });
+
+                if (response.ok) {
+                    const user = await response.json();
+                    const fullName = `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username || "دانش‌آموز عزیز";
+                    const roleBadge = user.is_teacher ? "👨‍🏫 استاد" : "🎓 دانش‌آموز";
+
+                    greetingEl.className = "mt-6 p-4 bg-emerald-50 text-emerald-900 rounded-xl text-sm border border-emerald-200";
+                    greetingEl.innerHTML = `
+                        <div class="font-bold text-base">سلام، ${fullName}!</div>
+                        <div class="text-xs text-emerald-700 mt-1">خوش آمدید به کلاسیتا (${roleBadge})</div>
+                    `;
+                } else {
+                    greetingEl.className = "mt-6 p-4 bg-rose-50 text-rose-900 rounded-xl text-sm border border-rose-200";
+                    greetingEl.textContent = "خطا در تأیید هویت نشست ایتا. لطفاً دوباره برنامه را باز کنید.";
+                }
+            } catch (err) {
+                console.error("Auth request failed:", err);
+                greetingEl.className = "mt-6 p-4 bg-rose-50 text-rose-900 rounded-xl text-sm border border-rose-200";
+                greetingEl.textContent = "خطا در برقراری ارتباط با سرور کلاسیتا.";
+            }
+        });
     </script>
 </body>
 </html>
