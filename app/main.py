@@ -1,17 +1,24 @@
-# app/main.py
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse
+import os
 
-app = FastAPI()
+app = FastAPI(title="ClassIta API")
 
-# سرو کردن فایل‌های استاتیک (CSS, JS)
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+# مسیر پوشه استاتیک
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+
+# سرو کردن فایل‌های استاتیک
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/")
 async def read_index():
-    return HTMLResponse(content="<h1>به کلاسیتا خوش آمدید!</h1>")
+    # بازگرداندن فایل فرانت‌اند مینی‌اپ
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 
-# برای اجرا در ترمینال: uvicorn app.main:app --reload
+@app.get("/api/health")
+async def health_check():
+    return {"status": "ok", "app": "ClassIta"}
