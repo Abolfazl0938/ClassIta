@@ -173,7 +173,7 @@ function setupForms() {
             if (!res.ok) throw new Error(data.detail || "خطا در ساخت کلاس");
 
             showStatus(`کلاس «${data.title}» ساخته شد. کد دعوت: ${data.join_code}`);
-            copyToClipboard(data.join_code); // کپی خودکار کد کلاس تازه ساخته‌شده
+            copyToClipboard(data.join_code);
             document.getElementById("create-title").value = "";
             document.getElementById("create-desc").value = "";
             loadCurrentTabClassrooms();
@@ -254,14 +254,16 @@ async function openStudentsModal(classId, classTitle) {
 }
 
 async function deleteClassroom(classId) {
-    if (!confirm("آیا از حذف این کلاس و تمام اطلاعات آن مطمئن هستید؟")) return;
+    if (!confirm("آیا از حذف این کلاس و تمام اطلاعات آن مطمئن هستید؟ این عمل غیرقابل بازگشت است.")) return;
 
     try {
         const res = await fetch(`/api/classrooms/${classId}?teacher_id=${currentUser.id}`, {
             method: "DELETE"
         });
-        if (!res.ok) throw new Error("خطا در حذف کلاس");
-        showStatus("کلاس با موفقیت حذف شد.");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "خطا در حذف کلاس");
+
+        showStatus(data.message || "کلاس و تمام اطلاعات مرتبط با موفقیت حذف شدند.");
         loadCurrentTabClassrooms();
     } catch (err) {
         showStatus(err.message, true);
@@ -275,8 +277,10 @@ async function leaveClassroom(classId) {
         const res = await fetch(`/api/classrooms/leave/${classId}?user_id=${currentUser.id}`, {
             method: "DELETE"
         });
-        if (!res.ok) throw new Error("خطا در لغو عضویت");
-        showStatus("شما از کلاس خارج شدید.");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "خطا در لغو عضویت");
+
+        showStatus(data.message || "شما از کلاس خارج شدید.");
         loadCurrentTabClassrooms();
     } catch (err) {
         showStatus(err.message, true);
@@ -311,7 +315,7 @@ async function loadCurrentTabClassrooms() {
             li.className = "p-3 bg-white border border-slate-200 rounded-2xl shadow-sm flex flex-col gap-2";
 
             if (currentTab === "teach") {
-                // کارت مخصوص استاد - دکمه کپی کد اضافه شد
+                // کارت مخصوص استاد
                 li.innerHTML = `
                     <div class="flex items-center justify-between">
                         <span class="font-bold text-slate-800 text-xs">${c.title}</span>
@@ -332,7 +336,6 @@ async function loadCurrentTabClassrooms() {
                     </div>
                 `;
 
-                // اکشن کلیک کپی
                 const copyBtn = li.querySelector(".btn-copy-code");
                 copyBtn.onclick = () => copyToClipboard(c.join_code, copyBtn);
 

@@ -1,0 +1,2529 @@
+﻿
+===== FILE: D:\Programing\Barnamak\app\auth.py =====
+import hashlib
+import hmac
+import json
+from urllib.parse import parse_qsl
+
+
+def verify_eitaa_init_data(init_data: str, bot_token: str) -> bool:
+    """
+    ط§ط¹طھط¨ط§ط±ط³ظ†ط¬غŒ ط¯ط§ط¯ظ‡â€Œظ‡ط§غŒ ظˆط±ظˆط¯غŒ ط§ط² ط³ظ…طھ ظ…غŒظ†غŒâ€Œط§ظ¾ ط§غŒطھط§
+    ط§ع¯ط± ط¯ط§ط¯ظ‡â€Œظ‡ط§ ط¯ط³طھع©ط§ط±غŒ ظ†ط´ط¯ظ‡ ط¨ط§ط´ظ†ط¯ ط®ط±ظˆط¬غŒ True ط§ط³طھ.
+    """
+    try:
+        # غ±. طھط¬ط²غŒظ‡ ط±ط´طھظ‡ ع©ظˆط¦ط±غŒ ط¨ظ‡ غŒع© ط¯غŒع©ط´ظ†ط±غŒ ظ¾ط§غŒطھظˆظ†غŒ
+        vals = dict(parse_qsl(init_data))
+        if "hash" not in vals:
+            return False
+
+        received_hash = vals.pop("hash")
+
+        # غ². ظ…ط±طھط¨â€Œط³ط§ط²غŒ ط§ظ„ظپط¨ط§غŒغŒ ع©ظ„غŒط¯ظ‡ط§ ط·ط¨ظ‚ ط§ط³طھط§ظ†ط¯ط§ط±ط¯ ط§غŒطھط§
+        data_check_string = "\n".join([f"{k}={v}" for k, v in sorted(vals.items())])
+
+        # غ³. ط³ط§ط®طھ ع©ظ„غŒط¯ ط±ظ…ط²ظ†ع¯ط§ط±غŒ ط¨ط§ WebAppData ظˆ طھظˆع©ظ† ط¨ط§طھ
+        secret_key = hmac.new(
+            b"WebAppData", bot_token.encode(), hashlib.sha256
+        ).digest()
+
+        # غ´. ظ…ط­ط§ط³ط¨ظ‡ ظ‡ط´ ظ…ظˆط±ط¯ ط§ظ†طھط¸ط§ط±
+        calculated_hash = hmac.new(
+            secret_key, data_check_string.encode(), hashlib.sha256
+        ).hexdigest()
+
+        # غµ. ظ…ظ‚ط§غŒط³ظ‡ ط§غŒظ…ظ† ط¯ظˆ ظ…ظ‚ط¯ط§ط± ظ‡ط´ (ط¨ط±ط§غŒ ط¬ظ„ظˆع¯غŒط±غŒ ط§ط² Timing Attacks)
+        return hmac.compare_digest(calculated_hash, received_hash)
+    except Exception:
+        return False
+
+
+def extract_user_info(init_data: str) -> dict:
+    """
+    ط§ط³طھط®ط±ط§ط¬ ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط¨ط± (ط¢غŒط¯غŒطŒ ظ†ط§ظ… ظˆ ظ†ط§ظ…â€Œط®ط§ظ†ظˆط§ط¯ع¯غŒ) ط§ط² ط±ط´طھظ‡ initData
+    """
+    try:
+        vals = dict(parse_qsl(init_data))
+        user_json = vals.get("user", "{}")
+        return json.loads(user_json)
+    except Exception:
+        return {}
+
+
+===== FILE: D:\Programing\Barnamak\app\database.py =====
+import os
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, declarative_base
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_PATH = os.path.join(BASE_DIR, "classita.db")
+DATABASE_URL = f"sqlite:///{DB_PATH}"
+
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+
+def init_db():
+    from . import models
+
+    Base.metadata.create_all(bind=engine)
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+===== FILE: D:\Programing\Barnamak\app\main.py =====
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from contextlib import asynccontextmanager
+from .database import init_db
+from .routers.auth import router as auth_router
+from .routers.classrooms import router as classrooms_router
+from .routers.live import router as live_router
+from app.routers import attendance
+import os
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="ClassIta API", lifespan=lifespan)
+app.include_router(auth_router)
+app.include_router(classrooms_router)
+app.include_router(live_router)
+app.include_router(attendance.router)
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+async def read_index():
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+@app.get("/room")
+async def read_room():
+    return FileResponse(os.path.join(STATIC_DIR, "room.html"))
+
+
+@app.get("/api/health")
+async def health_check():
+    return {"status": "ok", "app": "ClassIta"}
+
+
+===== FILE: D:\Programing\Barnamak\app\models.py =====
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text
+from sqlalchemy.orm import relationship
+from datetime import datetime
+from .database import Base
+from datetime import datetime
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Float
+from app.database import Base
+
+
+class AttendanceRecord(Base):
+    __tablename__ = "attendance_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    classroom_id = Column(
+        Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    joined_at = Column(DateTime, default=datetime.utcnow)
+    left_at = Column(DateTime, nullable=True)
+    active_seconds = Column(Float, default=0.0)  # ط²ظ…ط§ظ† ظ…ظپغŒط¯ (طھط¨ ظپط¹ط§ظ„ ظˆ ط¯ط± ط­ط§ظ„ ظ…ط´ط§ظ‡ط¯ظ‡)
+    idle_seconds = Column(
+        Float, default=0.0
+    )  # ط²ظ…ط§ظ† ط؛غŒط±ظ…ظپغŒط¯ (ط±ظپطھظ† ط¨ظ‡ طھط¨ ط¯غŒع¯ط±طŒ ع©ظˆع†ع© ع©ط±ط¯ظ† ظ…ط±ظˆط±ع¯ط±)
+    last_seen = Column(DateTime, default=datetime.utcnow)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    eitaa_id = Column(Integer, unique=True, index=True, nullable=True)
+    display_name = Column(String(100), nullable=False)
+    first_name = Column(String(100), nullable=True)
+    last_name = Column(String(100), nullable=True)
+    username = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    # ط±ظˆط§ط¨ط·
+    created_classrooms = relationship("Classroom", back_populates="teacher")
+    enrollments = relationship("ClassEnrollment", back_populates="user")
+
+
+class Classroom(Base):
+    __tablename__ = "classrooms"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(150), nullable=False)
+    description = Column(Text, nullable=True)
+    join_code = Column(String(10), unique=True, index=True, nullable=False)
+    teacher_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    # ط±ظˆط§ط¨ط·
+    teacher = relationship("User", back_populates="created_classrooms")
+    students = relationship("ClassEnrollment", back_populates="classroom")
+
+
+class ClassEnrollment(Base):
+    __tablename__ = "class_enrollments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    classroom_id = Column(Integer, ForeignKey("classrooms.id"), nullable=False)
+    joined_at = Column(DateTime, default=datetime.utcnow)
+
+    # ط±ظˆط§ط¨ط·
+    user = relationship("User", back_populates="enrollments")
+    classroom = relationship("Classroom", back_populates="students")
+
+
+===== FILE: D:\Programing\Barnamak\app\schemas.py =====
+from datetime import datetime
+from typing import Optional, List
+from pydantic import BaseModel, Field
+
+
+# ظ…ط¯ظ„ ظˆط±ظˆط¯ ط³ط§ط¯ظ‡ ظˆ ط¢ط²ط§ط¯ (ظ…ظ‡ظ…ط§ظ†/ظ…ط³طھظ‚ظ„)
+class GuestLoginRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=50, description="ظ†ط§ظ… ظ†ظ…ط§غŒط´غŒ ع©ط§ط±ط¨ط±")
+
+
+# ظ…ط¯ظ„ ط§ط­ط±ط§ط² ظ‡ظˆغŒطھ ط§غŒطھط§
+class AuthRequest(BaseModel):
+    init_data: str
+
+
+# ظ…ط¯ظ„ ط¨ط§ط²ع¯ط´طھغŒ ط§ط·ظ„ط§ط¹ط§طھ ع©ط§ط±ط¨ط±
+class UserResponse(BaseModel):
+    id: int
+    display_name: str
+    eitaa_id: Optional[int] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    username: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# --- ط§ط³ع©غŒظ…ط§ظ‡ط§غŒ ع©ظ„ط§ط³ ---
+
+
+class ClassroomCreate(BaseModel):
+    title: str = Field(..., min_length=2, max_length=150, description="ط¹ظ†ظˆط§ظ† ع©ظ„ط§ط³")
+    description: Optional[str] = Field(None, max_length=500, description="طھظˆط¶غŒط­ط§طھ ع©ظ„ط§ط³")
+    teacher_id: int = Field(..., description="ط´ظ†ط§ط³ظ‡ ط§ط³طھط§ط¯غŒ ع©ظ‡ ع©ظ„ط§ط³ ط±ط§ ظ…غŒâ€Œط³ط§ط²ط¯")
+
+
+class ClassroomResponse(BaseModel):
+    id: int
+    title: str
+    description: Optional[str] = None
+    join_code: str
+    teacher_id: int
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ClassroomJoin(BaseModel):
+    join_code: str = Field(..., min_length=4, max_length=10, description="ع©ط¯ ط¯ط¹ظˆطھ ع©ظ„ط§ط³")
+    user_id: int = Field(..., description="ط´ظ†ط§ط³ظ‡ ع©ط§ط±ط¨ط± ظ…ظ„ط­ظ‚â€Œط´ظˆظ†ط¯ظ‡")
+
+
+class StudentInfo(BaseModel):
+    id: int
+    display_name: str
+    joined_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class EnrollmentResponse(BaseModel):
+    id: int
+    user_id: int
+    classroom_id: int
+    joined_at: datetime
+    classroom: ClassroomResponse
+
+    class Config:
+        from_attributes = True
+
+
+===== FILE: D:\Programing\Barnamak\app\routers\attendance.py =====
+# app/routers/attendance.py
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy.orm import Session
+from datetime import datetime
+from typing import Dict, Any, List
+import io
+
+from app.database import get_db
+from app.models import AttendanceRecord, User, Classroom
+
+router = APIRouter(prefix="/api/attendance", tags=["Attendance"])
+
+
+def format_duration(seconds: int) -> str:
+    """طھط¨ط¯غŒظ„ ط«ط§ظ†غŒظ‡ ط¨ظ‡ ظ†ظ…ط§غŒط´ ط²غŒط¨ط§ ط¯ظ‚غŒظ‚ظ‡ ظˆ ط«ط§ظ†غŒظ‡"""
+    seconds = max(0, int(seconds))
+    mins = seconds // 60
+    secs = seconds % 60
+    if mins > 0:
+        return f"{mins} ط¯ظ‚غŒظ‚ظ‡ ظˆ {secs} ط«ط§ظ†غŒظ‡"
+    return f"{secs} ط«ط§ظ†غŒظ‡"
+
+
+@router.post("/heartbeat")
+def attendance_heartbeat(
+    classroom_id: int = Query(...),
+    user_id: int = Query(...),
+    is_focused: bool = Query(...),
+    db: Session = Depends(get_db),
+):
+    """
+    ط«ط¨طھ غŒط§ ط§ظپط²ط§غŒط´ ظ¾ط§ظ„ط³ غµ ط«ط§ظ†غŒظ‡â€Œط§غŒ ط­ط¶ظˆط± ع©ط§ط±ط¨ط± ط¯ط± ع©ظ„ط§ط³
+    """
+    now = datetime.utcnow()
+    classroom = db.query(Classroom).filter(Classroom.id == classroom_id).first()
+    if not classroom:
+        raise HTTPException(status_code=404, detail="ع©ظ„ط§ط³ ظ¾غŒط¯ط§ ظ†ط´ط¯")
+
+    # ظ¾غŒط¯ط§ ع©ط±ط¯ظ† ط¢ط®ط±غŒظ† ط±ع©ظˆط±ط¯ ط¨ط§ط² ع©ط§ط±ط¨ط± ط¯ط± ط§غŒظ† ع©ظ„ط§ط³
+    record = (
+        db.query(AttendanceRecord)
+        .filter(
+            AttendanceRecord.classroom_id == classroom_id,
+            AttendanceRecord.user_id == user_id,
+            AttendanceRecord.left_at == None,
+        )
+        .order_by(AttendanceRecord.id.desc())
+        .first()
+    )
+
+    if not record:
+        record = AttendanceRecord(
+            classroom_id=classroom_id,
+            user_id=user_id,
+            joined_at=now,
+            last_seen=now,
+            active_seconds=5 if is_focused else 0,
+            idle_seconds=0 if is_focused else 5,
+        )
+        db.add(record)
+    else:
+        if is_focused:
+            record.active_seconds = (record.active_seconds or 0) + 5
+        else:
+            record.idle_seconds = (record.idle_seconds or 0) + 5
+        record.last_seen = now
+
+    db.commit()
+    return {"status": "ok"}
+
+
+@router.post("/leave")
+def attendance_leave(
+    classroom_id: int = Query(...),
+    user_id: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    """
+    ط«ط¨طھ ط®ط±ظˆط¬ ع©ط§ط±ط¨ط± ظ‡ظ†ع¯ط§ظ… طھط±ع© ع©ظ„ط§ط³
+    """
+    record = (
+        db.query(AttendanceRecord)
+        .filter(
+            AttendanceRecord.classroom_id == classroom_id,
+            AttendanceRecord.user_id == user_id,
+            AttendanceRecord.left_at == None,
+        )
+        .order_by(AttendanceRecord.id.desc())
+        .first()
+    )
+
+    if record:
+        record.left_at = datetime.utcnow()
+        db.commit()
+
+    return {"status": "left"}
+
+
+def calculate_aggregated_attendance(classroom_id: int, db: Session) -> Dict[str, Any]:
+    """
+    ظ…ط­ط§ط³ط¨ظ‡ ظˆ طھط¬ظ…غŒط¹ ط¯ط§ط¯ظ‡â€Œظ‡ط§غŒ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨ ظ‡ظˆط´ظ…ظ†ط¯ ط¨ط¯ظˆظ† ظ‚ط·ط¹ظ‡â€Œظ‚ط·ط¹ظ‡ ط´ط¯ظ† ط³ظˆط§ط¨ظ‚
+    """
+    classroom = db.query(Classroom).filter(Classroom.id == classroom_id).first()
+    if not classroom:
+        raise HTTPException(status_code=404, detail="ع©ظ„ط§ط³ غŒط§ظپطھ ظ†ط´ط¯")
+
+    records = (
+        db.query(AttendanceRecord)
+        .filter(AttendanceRecord.classroom_id == classroom_id)
+        .all()
+    )
+
+    now = datetime.utcnow()
+
+    # ظ…ط­ط§ط³ط¨ظ‡ ظ…ط¯طھ ع©ظ„ ع©ظ„ط§ط³ ط¨ط± ط§ط³ط§ط³ ط²ظ…ط§ظ† ط¢ط؛ط§ط² ع©ظ„ط§ط³ غŒط§ ظ†ط®ط³طھغŒظ† ظˆط±ظˆط¯
+    first_event = (
+        classroom.created_at
+        if hasattr(classroom, "created_at") and classroom.created_at
+        else None
+    )
+    if records:
+        record_starts = [r.joined_at for r in records if r.joined_at]
+        if record_starts:
+            min_record_start = min(record_starts)
+            if not first_event or min_record_start < first_event:
+                first_event = min_record_start
+
+    total_class_seconds = int((now - first_event).total_seconds()) if first_event else 1
+    total_class_seconds = max(
+        60, total_class_seconds
+    )  # ط­ط¯ط§ظ‚ظ„ غ± ط¯ظ‚غŒظ‚ظ‡ ط¨ط±ط§غŒ ط¬ظ„ظˆع¯غŒط±غŒ ط§ط² طھظ‚ط³غŒظ… ط¨ط± طµظپط±
+
+    # طھط¬ظ…غŒط¹ ط±ع©ظˆط±ط¯ظ‡ط§غŒ ظ…ط¬ط²ط§ ط¨ظ‡ طھظپع©غŒع© user_id
+    users_data: Dict[int, Dict[str, Any]] = {}
+    teacher_id = classroom.teacher_id
+
+    for r in records:
+        # ط­ط°ظپ ط§ط³طھط§ط¯ ط§ط² ظپظ‡ط±ط³طھ ط§ط±ط²غŒط§ط¨غŒ ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²ط§ظ†
+        if r.user_id == teacher_id:
+            continue
+
+        if r.user_id not in users_data:
+            user = db.query(User).filter(User.id == r.user_id).first()
+            if user:
+                name = (
+                    user.display_name
+                    or f"{user.first_name or ''} {user.last_name or ''}".strip()
+                    or user.username
+                )
+            else:
+                name = f"ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط² #{r.user_id}"
+
+            users_data[r.user_id] = {
+                "user_id": r.user_id,
+                "name": name,
+                "first_joined": r.joined_at,
+                "last_seen": r.last_seen,
+                "active_seconds": 0,
+                "idle_seconds": 0,
+                "is_online": False,
+            }
+
+        data = users_data[r.user_id]
+        data["active_seconds"] += r.active_seconds or 0
+        data["idle_seconds"] += r.idle_seconds or 0
+
+        if r.joined_at and (
+            not data["first_joined"] or r.joined_at < data["first_joined"]
+        ):
+            data["first_joined"] = r.joined_at
+
+        if r.last_seen and (not data["last_seen"] or r.last_seen > data["last_seen"]):
+            data["last_seen"] = r.last_seen
+
+        # ط§ع¯ط± ط¯ط± غ±غ² ط«ط§ظ†غŒظ‡ ع¯ط°ط´طھظ‡ ط¢ط®ط±غŒظ† ط±ع©ظˆط±ط¯ ظپط¹ط§ظ„ ظ¾ط§ظ„ط³ ظپط±ط³طھط§ط¯ظ‡ ط¨ط§ط´ط¯طŒ ع©ط§ط±ط¨ط± ط¢ظ†ظ„ط§غŒظ† ط§ط³طھ
+        if r.left_at is None and r.last_seen:
+            if (now - r.last_seen).total_seconds() <= 12:
+                data["is_online"] = True
+
+    attendance_list = []
+    half_class_time = total_class_seconds / 2.0
+
+    for uid, data in users_data.items():
+        active = data["active_seconds"]
+        idle = data["idle_seconds"]
+        total_time = active + idle
+
+        # ط¯ط±طµط¯ طھظ…ط±ع©ط² (ظ†ط³ط¨طھ ظ…ظپغŒط¯ ط¨ظ‡ ع©ظ„ ط­ط¶ظˆط± ظپط±ط¯)
+        focus_ratio = round((active / total_time * 100)) if total_time > 0 else 0
+
+        # ط¯ط±طµط¯ ط­ط¶ظˆط± ظ…ظپغŒط¯ ظ†ط³ط¨طھ ط¨ظ‡ ع©ظ„ ظ…ط¯طھ ع©ظ„ط§ط³
+        class_presence_pct = (
+            round((active / total_class_seconds * 100))
+            if total_class_seconds > 0
+            else 0
+        )
+
+        # ط´ط±ط· ظ‡ظˆط´ظ…ظ†ط¯ ط­ط¶ظˆط±: ط²ظ…ط§ظ† ظ…ظپغŒط¯ ظپط±ط¯ > ظ†طµظپ ع©ظ„ ط²ظ…ط§ظ† ع©ظ„ط§ط³
+        is_officially_present = active >= half_class_time
+
+        attendance_list.append(
+            {
+                "user_id": uid,
+                "name": data["name"],
+                "is_online": data["is_online"],
+                "status_text": "ط¢ظ†ظ„ط§غŒظ† ط¯ط± ع©ظ„ط§ط³" if data["is_online"] else "ط¢ظپظ„ط§غŒظ†",
+                "active_seconds": active,
+                "idle_seconds": idle,
+                "useful_duration_minutes": round(active / 60, 1),
+                "idle_duration_minutes": round(idle / 60, 1),
+                "active_formatted": format_duration(active),
+                "idle_formatted": format_duration(idle),
+                "focus_ratio": focus_ratio,
+                "class_presence_pct": class_presence_pct,
+                "is_officially_present": is_officially_present,
+                "official_status": (
+                    "ط­ط§ط¶ط± (طھط£غŒغŒط¯ط´ط¯ظ‡)" if is_officially_present else "ط؛ط§غŒط¨ (ع©ط³ط±غŒ ط­ط¶ظˆط±)"
+                ),
+            }
+        )
+
+    return {
+        "classroom_id": classroom_id,
+        "classroom_title": classroom.title,
+        "total_class_seconds": total_class_seconds,
+        "total_class_formatted": format_duration(total_class_seconds),
+        "students": attendance_list,
+    }
+
+
+@router.get("/report/{classroom_id}")
+def get_classroom_attendance_report(classroom_id: int, db: Session = Depends(get_db)):
+    """
+    ط¯ط±غŒط§ظپطھ ع¯ط²ط§ط±ط´ طھط¬ظ…غŒط¹غŒ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨ ط¨ط±ط§غŒ ط¬ط¯ظˆظ„ ظپط±ط§ظ†طھâ€Œط§ظ†ط¯
+    """
+    data = calculate_aggregated_attendance(classroom_id, db)
+    return data
+
+
+@router.get("/report/{classroom_id}/pdf")
+def download_attendance_pdf(classroom_id: int, db: Session = Depends(get_db)):
+    """
+    طھظˆظ„غŒط¯ ظپط§غŒظ„ ع¯ط²ط§ط±ط´ ط±ط³ظ…غŒ ظˆ ط§ط³طھط§ظ†ط¯ط§ط±ط¯ PDF ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨ ع©ظ„ط§ط³
+    """
+    data = calculate_aggregated_attendance(classroom_id, db)
+
+    html_content = f"""
+    <!DOCTYPE html>
+    <html lang="fa" dir="rtl">
+    <head>
+        <meta charset="UTF-8">
+        <title>ع¯ط²ط§ط±ط´ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨ - {data['classroom_title']}</title>
+        <style>
+            @page {{ size: A4; margin: 15mm; }}
+            body {{ font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; color: #1e293b; background: #fff; margin: 0; padding: 20px; }}
+            .header {{ text-align: center; border-bottom: 2px solid #2563eb; padding-bottom: 12px; margin-bottom: 20px; }}
+            .header h1 {{ margin: 0 0 6px 0; font-size: 20px; color: #1e3a8a; }}
+            .header p {{ margin: 4px 0; font-size: 12px; color: #64748b; }}
+            .stats-bar {{ display: flex; justify-content: space-around; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 20px; font-size: 13px; }}
+            table {{ width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }}
+            th {{ background: #2563eb; color: #ffffff; padding: 10px; border: 1px solid #cbd5e1; text-align: center; }}
+            td {{ padding: 8px 10px; border: 1px solid #cbd5e1; text-align: center; }}
+            tr:nth-child(even) {{ background: #f8fafc; }}
+            .badge-present {{ background: #dcfce7; color: #15803d; font-weight: bold; padding: 4px 8px; border-radius: 6px; }}
+            .badge-absent {{ background: #fee2e2; color: #b91c1c; font-weight: bold; padding: 4px 8px; border-radius: 6px; }}
+            .footer {{ margin-top: 30px; text-align: left; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 10px; }}
+        </style>
+    </head>
+    <body onload="window.print()">
+        <div class="header">
+            <h1>ط³ط§ظ…ط§ظ†ظ‡ ع©ظ„ط§ط³غŒطھط§ - ع¯ط²ط§ط±ط´ ط±ط³ظ…غŒ ظ¾ط§غŒط´ ظˆ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨</h1>
+            <p>ظ†ط§ظ… ع©ظ„ط§ط³: <strong>{data['classroom_title']}</strong> | ط´ظ†ط§ط³ظ‡ ع©ظ„ط§ط³: {data['classroom_id']}</p>
+            <p>طھط§ط±غŒط® ظˆ ط³ط§ط¹طھ ع¯ط²ط§ط±ط´: {datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
+        </div>
+
+        <div class="stats-bar">
+            <div>ظ…ط¯طھ ط²ظ…ط§ظ† ع©ظ„ ع©ظ„ط§ط³: <strong>{data['total_class_formatted']}</strong></div>
+            <div>ظ…ط¹غŒط§ط± ظ‚ط¨ظˆظ„غŒ ط­ط¶ظˆط±: <strong>ط¨غŒط´ ط§ط² غµغ°ظھ ط²ظ…ط§ظ† ع©ظ„ ع©ظ„ط§ط³</strong></div>
+            <div>طھط¹ط¯ط§ط¯ ع©ظ„ ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²ط§ظ† ط«ط¨طھâ€Œط´ط¯ظ‡: <strong>{len(data['students'])} ظ†ظپط±</strong></div>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>ط±ط¯غŒظپ</th>
+                    <th>ظ†ط§ظ… ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²</th>
+                    <th>ط²ظ…ط§ظ† ط­ط¶ظˆط± ظ…ظپغŒط¯</th>
+                    <th>ط²ظ…ط§ظ† ط؛غŒط±ظ…ظپغŒط¯ / ط؛غŒط¨طھ</th>
+                    <th>ط¯ط±طµط¯ ظ…ط´ط§ط±ع©طھ ط¯ط± ع©ظ„ ع©ظ„ط§ط³</th>
+                    <th>ظˆط¶ط¹غŒطھ ظ†ظ‡ط§غŒغŒ</th>
+                </tr>
+            </thead>
+            <tbody>
+    """
+
+    for idx, s in enumerate(data["students"], start=1):
+        badge_class = "badge-present" if s["is_officially_present"] else "badge-absent"
+        html_content += f"""
+                <tr>
+                    <td>{idx}</td>
+                    <td style="font-weight: bold; text-align: right; padding-right: 15px;">{s['name']}</td>
+                    <td style="color: #16a34a; font-weight: bold;">{s['active_formatted']}</td>
+                    <td style="color: #dc2626;">{s['idle_formatted']}</td>
+                    <td>{s['class_presence_pct']}%</td>
+                    <td><span class="{badge_class}">{s['official_status']}</span></td>
+                </tr>
+        """
+
+    if not data["students"]:
+        html_content += """<tr><td colspan="6" style="padding: 20px; color: #94a3b8;">ظ‡غŒع† ط¯ط§ط¯ظ‡ ط­ط¶ظˆط±غŒ ط¨ط±ط§غŒ ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²ط§ظ† ط§غŒظ† ع©ظ„ط§ط³ ط«ط¨طھ ظ†ط´ط¯ظ‡ ط§ط³طھ.</td></tr>"""
+
+    html_content += f"""
+            </tbody>
+        </table>
+        <div class="footer">
+            طھط£غŒغŒط¯ ط´ط¯ظ‡ طھظˆط³ط· ط³ط§ظ…ط§ظ†ظ‡ ظ¾ط§غŒط´ ظ‡ظˆط´ظ…ظ†ط¯ ع©ظ„ط§ط³غŒطھط§ â€¢ ع¯ط²ط§ط±ط´ ط¢ظ…ط§ط¯ظ‡ ط¨ط±ط§غŒ ع†ط§ظ¾ ظˆ ط°ط®غŒط±ظ‡ ط¨ط§ ظپط±ظ…طھ PDF
+        </div>
+    </body>
+    </html>
+    """
+    return Response(content=html_content, media_type="text/html; charset=utf-8")
+
+
+===== FILE: D:\Programing\Barnamak\app\routers\auth.py =====
+import os
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from ..auth import extract_user_info, verify_eitaa_init_data
+from ..database import get_db
+from ..models import User
+from ..schemas import AuthRequest, GuestLoginRequest, UserResponse
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+@router.post("/guest", response_model=UserResponse, status_code=status.HTTP_200_OK)
+def guest_login(payload: GuestLoginRequest, db: Session = Depends(get_db)):
+    """ظˆط±ظˆط¯ ط³ط±غŒط¹ ظˆ ط¨ط¯ظˆظ† ط¯ط±ط¯ط³ط± ط¨ط§ ظ†ط§ظ… ط¯ظ„ط®ظˆط§ظ‡ ط¨ط±ط§غŒ طھط³طھ غŒط§ ط§ط³طھظپط§ط¯ظ‡ ط¢ط²ط§ط¯"""
+    cleaned_name = payload.name.strip()
+    if not cleaned_name:
+        raise HTTPException(status_code=400, detail="ظ†ط§ظ… ظ†ظ…غŒâ€Œطھظˆط§ظ†ط¯ ط®ط§ظ„غŒ ط¨ط§ط´ط¯")
+
+    # ظ¾غŒط¯ط§ ع©ط±ط¯ظ† ع©ط§ط±ط¨ط± ط¨ط§ ظ‡ظ…غŒظ† ظ†ط§ظ… غŒط§ ط³ط§ط®طھ ع©ط§ط±ط¨ط± ط¬ط¯غŒط¯
+    user = db.query(User).filter(User.display_name == cleaned_name).first()
+    if not user:
+        user = User(
+            display_name=cleaned_name,
+            first_name=cleaned_name,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    return user
+
+
+@router.post("/eitaa", response_model=UserResponse)
+def authenticate_eitaa(payload: AuthRequest, db: Session = Depends(get_db)):
+    """ط§ط­ط±ط§ط² ظ‡ظˆغŒطھ ط§ط³طھط§ظ†ط¯ط§ط±ط¯ ظ…غŒظ†غŒâ€Œط§ظ¾ ط§غŒطھط§ ط¯ط± طµظˆط±طھ ظˆط¬ظˆط¯ طھظˆع©ظ† ط¨ط§طھ"""
+    bot_token = os.getenv("EITAA_BOT_TOKEN")
+    if not bot_token:
+        raise HTTPException(status_code=503, detail="Eitaa bot token is not configured")
+
+    if not verify_eitaa_init_data(payload.init_data, bot_token):
+        raise HTTPException(status_code=401, detail="Invalid Eitaa initData")
+
+    user_data = extract_user_info(payload.init_data)
+    eitaa_id = user_data.get("id")
+    if eitaa_id is None:
+        raise HTTPException(status_code=400, detail="User ID is missing from initData")
+
+    user = db.query(User).filter(User.eitaa_id == int(eitaa_id)).first()
+    first_name = user_data.get("first_name", "ع©ط§ط±ط¨ط±")
+    last_name = user_data.get("last_name", "")
+    full_name = f"{first_name} {last_name}".strip()
+
+    if user is None:
+        user = User(
+            eitaa_id=int(eitaa_id),
+            display_name=full_name or f"ع©ط§ط±ط¨ط± {eitaa_id}",
+            first_name=first_name,
+            last_name=last_name,
+            username=user_data.get("username"),
+        )
+    else:
+        user.first_name = first_name
+        user.last_name = last_name
+        user.username = user_data.get("username")
+        user.display_name = full_name or user.display_name
+
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    return user
+
+
+===== FILE: D:\Programing\Barnamak\app\routers\classrooms.py =====
+import secrets
+import string
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from typing import List
+
+from ..database import get_db
+from ..models import Classroom, ClassEnrollment, User
+from ..schemas import (
+    ClassroomCreate,
+    ClassroomResponse,
+    ClassroomJoin,
+    EnrollmentResponse,
+    StudentInfo,
+)
+
+router = APIRouter(prefix="/api/classrooms", tags=["Classrooms"])
+
+
+def generate_unique_join_code(db: Session, length: int = 6) -> str:
+    """طھظˆظ„غŒط¯ ع©ط¯ ط¯ط¹ظˆطھ غ¶ ع©ط§ط±ط§ع©طھط±غŒ ط®ظˆط§ظ†ط§ ط¨ط¯ظˆظ† ط­ط±ظˆظپ ظ…ط¨ظ‡ظ…"""
+    chars = string.ascii_uppercase + string.digits
+    chars = chars.replace("O", "").replace("0", "").replace("I", "").replace("1", "")
+
+    for _ in range(10):
+        code = "".join(secrets.choice(chars) for _ in range(length))
+        exists = db.query(Classroom).filter(Classroom.join_code == code).first()
+        if not exists:
+            return code
+    raise HTTPException(status_code=500, detail="ط®ط·ط§ ط¯ط± طھظˆظ„غŒط¯ ع©ط¯ غŒع©طھط§غŒ ع©ظ„ط§ط³")
+
+
+@router.post("/", response_model=ClassroomResponse, status_code=status.HTTP_201_CREATED)
+def create_classroom(payload: ClassroomCreate, db: Session = Depends(get_db)):
+    """ط§غŒط¬ط§ط¯ ع©ظ„ط§ط³ ط¯ط±ط³ طھظˆط³ط· ع©ط§ط±ط¨ط± (ظ†ظ‚ط´ ظ…ط¯ط±ط³ ط§غŒظ† ع©ظ„ط§ط³)"""
+    teacher = db.query(User).filter(User.id == payload.teacher_id).first()
+    if not teacher:
+        raise HTTPException(status_code=404, detail="ع©ط§ط±ط¨ط± ط§غŒط¬ط§ط¯ع©ظ†ظ†ط¯ظ‡ غŒط§ظپطھ ظ†ط´ط¯")
+
+    code = generate_unique_join_code(db)
+    classroom = Classroom(
+        title=payload.title,
+        description=payload.description,
+        join_code=code,
+        teacher_id=teacher.id,
+        is_active=True,
+    )
+    db.add(classroom)
+    db.commit()
+    db.refresh(classroom)
+    return classroom
+
+
+@router.get("/teacher/{teacher_id}", response_model=List[ClassroomResponse])
+def get_teacher_classrooms(teacher_id: int, db: Session = Depends(get_db)):
+    """ع©ظ„ط§ط³â€Œظ‡ط§غŒغŒ ع©ظ‡ ع©ط§ط±ط¨ط± ط®ظˆط¯ط´ طھط¯ط±غŒط³ ظˆ ظ…ط¯غŒط±غŒطھ ظ…غŒâ€Œع©ظ†ط¯"""
+    return db.query(Classroom).filter(Classroom.teacher_id == teacher_id).all()
+
+
+@router.delete("/{classroom_id}", status_code=status.HTTP_200_OK)
+def delete_classroom(classroom_id: int, teacher_id: int, db: Session = Depends(get_db)):
+    """ط­ط°ظپ ع©ط§ظ…ظ„ ع©ظ„ط§ط³ طھظˆط³ط· ط§ط³طھط§ط¯غŒ ع©ظ‡ ط¢ظ† ط±ط§ ط³ط§ط®طھظ‡ ط§ط³طھ"""
+    classroom = db.query(Classroom).filter(Classroom.id == classroom_id).first()
+    if not classroom:
+        raise HTTPException(status_code=404, detail="ع©ظ„ط§ط³ غŒط§ظپطھ ظ†ط´ط¯")
+
+    if classroom.teacher_id != teacher_id:
+        raise HTTPException(
+            status_code=403, detail="ظپظ‚ط· ط§ط³طھط§ط¯ ط³ط§ط²ظ†ط¯ظ‡ ع©ظ„ط§ط³ ط§ظ…ع©ط§ظ† ط­ط°ظپ ط¢ظ† ط±ط§ ط¯ط§ط±ط¯"
+        )
+
+    # ط­ط°ظپ ط¹ط¶ظˆغŒطھâ€Œظ‡ط§غŒ ط´ط§ع¯ط±ط¯ط§ظ† ط¯ط± ط§غŒظ† ع©ظ„ط§ط³
+    db.query(ClassEnrollment).filter(
+        ClassEnrollment.classroom_id == classroom.id
+    ).delete()
+
+    # ط­ط°ظپ ط®ظˆط¯ ع©ظ„ط§ط³
+    db.delete(classroom)
+    db.commit()
+    return {"message": "ع©ظ„ط§ط³ ظˆ ط¹ط¶ظˆغŒطھâ€Œظ‡ط§غŒ ط¢ظ† ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط­ط°ظپ ط´ط¯ظ†ط¯"}
+
+
+@router.get("/{classroom_id}/students", response_model=List[StudentInfo])
+def get_classroom_students(classroom_id: int, db: Session = Depends(get_db)):
+    """ظ…ط´ط§ظ‡ط¯ظ‡ ظ„غŒط³طھ ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²ط§ظ† ط¹ط¶ظˆ ط´ط¯ظ‡ ط¯ط± ع©ظ„ط§ط³"""
+    enrollments = (
+        db.query(ClassEnrollment)
+        .filter(ClassEnrollment.classroom_id == classroom_id)
+        .all()
+    )
+    students = []
+    for enr in enrollments:
+        if enr.user:
+            students.append(
+                StudentInfo(
+                    id=enr.user.id,
+                    display_name=enr.user.display_name,
+                    joined_at=enr.joined_at,
+                )
+            )
+    return students
+
+
+@router.post(
+    "/join", response_model=EnrollmentResponse, status_code=status.HTTP_201_CREATED
+)
+def join_classroom(payload: ClassroomJoin, db: Session = Depends(get_db)):
+    """ط¹ط¶ظˆغŒطھ ط¯ط± ع©ظ„ط§ط³ ط¨ظ‡ ط¹ظ†ظˆط§ظ† ط´ط§ع¯ط±ط¯ ط¨ط§ ط§ط³طھظپط§ط¯ظ‡ ط§ط² ع©ط¯ ط¯ط¹ظˆطھ"""
+    user = db.query(User).filter(User.id == payload.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="ع©ط§ط±ط¨ط± غŒط§ظپطھ ظ†ط´ط¯")
+
+    code = payload.join_code.strip().upper()
+    classroom = (
+        db.query(Classroom)
+        .filter(Classroom.join_code == code, Classroom.is_active == True)
+        .first()
+    )
+
+    if not classroom:
+        raise HTTPException(status_code=404, detail="ع©ظ„ط§ط³غŒ ط¨ط§ ط§غŒظ† ع©ط¯ ط¯ط¹ظˆطھ غŒط§ظپطھ ظ†ط´ط¯")
+
+    if classroom.teacher_id == user.id:
+        raise HTTPException(
+            status_code=400,
+            detail="ط´ظ…ط§ ظ…ط¯ط±ط³ ط§غŒظ† ع©ظ„ط§ط³ ظ‡ط³طھغŒط¯ ظˆ ظ†غŒط§ط²غŒ ط¨ظ‡ ط¹ط¶ظˆغŒطھ ظ…ط¬ط¯ط¯ ظ†ط¯ط§ط±غŒط¯",
+        )
+
+    existing = (
+        db.query(ClassEnrollment)
+        .filter(
+            ClassEnrollment.user_id == user.id,
+            ClassEnrollment.classroom_id == classroom.id,
+        )
+        .first()
+    )
+
+    if existing:
+        raise HTTPException(status_code=400, detail="ط´ظ…ط§ ظ‚ط¨ظ„ط§ظ‹ ط¯ط± ط§غŒظ† ع©ظ„ط§ط³ ط¹ط¶ظˆ ط´ط¯ظ‡â€Œط§غŒط¯")
+
+    enrollment = ClassEnrollment(user_id=user.id, classroom_id=classroom.id)
+    db.add(enrollment)
+    db.commit()
+    db.refresh(enrollment)
+    return enrollment
+
+
+@router.delete("/leave/{classroom_id}", status_code=status.HTTP_200_OK)
+def leave_classroom(classroom_id: int, user_id: int, db: Session = Depends(get_db)):
+    """طھط±ع© ع©ظ„ط§ط³ ظˆ ظ„ط؛ظˆ ط¹ط¶ظˆغŒطھ طھظˆط³ط· ط´ط§ع¯ط±ط¯"""
+    enrollment = (
+        db.query(ClassEnrollment)
+        .filter(
+            ClassEnrollment.classroom_id == classroom_id,
+            ClassEnrollment.user_id == user_id,
+        )
+        .first()
+    )
+
+    if not enrollment:
+        raise HTTPException(status_code=404, detail="ط´ظ…ط§ ط¹ط¶ظˆ ط§غŒظ† ع©ظ„ط§ط³ ظ†غŒط³طھغŒط¯")
+
+    db.delete(enrollment)
+    db.commit()
+    return {"message": "ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط§ط² ع©ظ„ط§ط³ ط®ط§ط±ط¬ ط´ط¯غŒط¯"}
+
+
+@router.get("/student/{user_id}", response_model=List[EnrollmentResponse])
+def get_student_classrooms(user_id: int, db: Session = Depends(get_db)):
+    """ع©ظ„ط§ط³â€Œظ‡ط§غŒغŒ ع©ظ‡ ع©ط§ط±ط¨ط± ط¨ظ‡ ط¹ظ†ظˆط§ظ† ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط² ط¯ط± ط¢ظ†â€Œظ‡ط§ ط¹ط¶ظˆ ط§ط³طھ"""
+    return db.query(ClassEnrollment).filter(ClassEnrollment.user_id == user_id).all()
+
+
+===== FILE: D:\Programing\Barnamak\app\routers\live.py =====
+# app/routers/live.py
+from datetime import datetime
+import json
+from typing import Dict, List, Optional, Set
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+router = APIRouter(prefix="", tags=["Live Classroom"])
+
+
+class ConnectionManager:
+
+    def __init__(self):
+        # ط³ط§ط®طھط§ط±: { classroom_id: [ { "ws": WebSocket, "user_id": int, "name": str, "role": str } ] }
+        self.active_rooms: Dict[int, List[dict]] = {}
+        # ظ†ع¯ظ‡ط¯ط§ط±غŒ ط´ظ†ط§ط³ظ‡ ع©ط§ط±ط¨ط±ط§ظ†غŒ ع©ظ‡ ظ…ط¬ظˆط² ظ¾ط®ط´ ط¯ط§ط±ظ†ط¯: { classroom_id: set(user_id) }
+        self.room_permissions: Dict[int, Set[int]] = {}
+
+    def is_user_allowed_to_broadcast(
+        self, classroom_id: int, user_id: int, role: str
+    ) -> bool:
+        if role == "teacher":
+            return True
+        allowed_set = self.room_permissions.get(classroom_id, set())
+        return user_id in allowed_set
+
+    async def connect(
+        self,
+        classroom_id: int,
+        websocket: WebSocket,
+        user_id: int,
+        user_name: str,
+        role: str,
+    ):
+        await websocket.accept()
+        if classroom_id not in self.active_rooms:
+            self.active_rooms[classroom_id] = []
+        if classroom_id not in self.room_permissions:
+            self.room_permissions[classroom_id] = set()
+
+        self.active_rooms[classroom_id].append(
+            {
+                "ws": websocket,
+                "user_id": user_id,
+                "name": user_name,
+                "role": role,
+            }
+        )
+
+        can_broadcast = self.is_user_allowed_to_broadcast(classroom_id, user_id, role)
+
+        # ط§ط±ط³ط§ظ„ ظˆط¶ط¹غŒطھ ط§ظˆظ„غŒظ‡ ط¨ظ‡ ع©ط§ط±ط¨ط± ظ…طھطµظ„â€Œط´ط¯ظ‡
+        await websocket.send_text(
+            json.dumps(
+                {
+                    "type": "init_state",
+                    "can_broadcast": can_broadcast,
+                    "online_users": self.get_online_users(classroom_id),
+                },
+                ensure_ascii=False,
+            )
+        )
+
+        # ط§ط·ظ„ط§ط¹â€Œط±ط³ط§ظ†غŒ ظˆط±ظˆط¯ ط¨ظ‡ ط³ط§غŒط± ط§ط¹ط¶ط§غŒ ع©ظ„ط§ط³
+        await self.broadcast(
+            classroom_id,
+            {
+                "type": "system",
+                "message": f"آ«{user_name}آ» ظˆط§ط±ط¯ ع©ظ„ط§ط³ ط´ط¯.",
+                "online_users": self.get_online_users(classroom_id),
+            },
+            exclude_ws=websocket,
+        )
+
+    def disconnect(self, classroom_id: int, websocket: WebSocket):
+        if classroom_id in self.active_rooms:
+            user_info = next(
+                (u for u in self.active_rooms[classroom_id] if u["ws"] == websocket),
+                None,
+            )
+            self.active_rooms[classroom_id] = [
+                u for u in self.active_rooms[classroom_id] if u["ws"] != websocket
+            ]
+
+            if not self.active_rooms[classroom_id]:
+                del self.active_rooms[classroom_id]
+                self.room_permissions.pop(classroom_id, None)
+            return user_info
+        return None
+
+    def get_online_users(self, classroom_id: int) -> List[dict]:
+        if classroom_id not in self.active_rooms:
+            return []
+        users = []
+        seen = set()
+        for item in self.active_rooms[classroom_id]:
+            if item["user_id"] not in seen:
+                seen.add(item["user_id"])
+                can_broadcast = self.is_user_allowed_to_broadcast(
+                    classroom_id, item["user_id"], item["role"]
+                )
+                users.append(
+                    {
+                        "id": item["user_id"],
+                        "name": item["name"],
+                        "role": item["role"],
+                        "can_broadcast": can_broadcast,
+                    }
+                )
+        return users
+
+    def set_broadcast_permission(
+        self, classroom_id: int, target_user_id: int, allow: bool
+    ):
+        if classroom_id not in self.room_permissions:
+            self.room_permissions[classroom_id] = set()
+
+        if allow:
+            self.room_permissions[classroom_id].add(target_user_id)
+        else:
+            self.room_permissions[classroom_id].discard(target_user_id)
+
+    async def send_personal(self, classroom_id: int, target_user_id: int, data: dict):
+        if classroom_id in self.active_rooms:
+            message_text = json.dumps(data, ensure_ascii=False)
+            for item in self.active_rooms[classroom_id]:
+                if item["user_id"] == target_user_id:
+                    try:
+                        await item["ws"].send_text(message_text)
+                    except Exception:
+                        pass
+
+    async def broadcast(
+        self,
+        classroom_id: int,
+        data: dict,
+        exclude_ws: Optional[WebSocket] = None,
+    ):
+        if classroom_id in self.active_rooms:
+            message_text = json.dumps(data, ensure_ascii=False)
+            for connection in self.active_rooms[classroom_id]:
+                if exclude_ws is not None and connection["ws"] == exclude_ws:
+                    continue
+                try:
+                    await connection["ws"].send_text(message_text)
+                except Exception:
+                    pass
+
+
+manager = ConnectionManager()
+
+
+# ==================== ظˆط¨â€Œط³ظˆع©طھ ع©ظ„ط§ط³ ====================
+@router.websocket("/ws/class/{classroom_id}")
+async def websocket_classroom_endpoint(
+    websocket: WebSocket,
+    classroom_id: int,
+    user_id: int,
+    name: str,
+    role: str = "student",
+):
+    await manager.connect(classroom_id, websocket, user_id, name, role)
+    try:
+        while True:
+            raw_data = await websocket.receive_text()
+            data = json.loads(raw_data)
+            msg_type = data.get("type", "chat")
+
+            if msg_type == "chat":
+                await manager.broadcast(
+                    classroom_id,
+                    {
+                        "type": "chat",
+                        "sender_id": user_id,
+                        "sender_name": name,
+                        "role": role,
+                        "message": data.get("message", ""),
+                        "time": datetime.now().strftime("%H:%M"),
+                    },
+                )
+            elif msg_type == "raise_hand":
+                await manager.broadcast(
+                    classroom_id,
+                    {
+                        "type": "alert",
+                        "message": f"âœ‹ {name} ط¯ط³طھ ط®ظˆط¯ ط±ط§ ط¨ط±ط§غŒ ط§ط¬ط§ط²ظ‡ ط¨ظ„ظ†ط¯ ع©ط±ط¯.",
+                    },
+                )
+            elif msg_type == "grant_broadcast" and role == "teacher":
+                target_user_id = int(data.get("target_user_id"))
+                manager.set_broadcast_permission(classroom_id, target_user_id, True)
+
+                await manager.send_personal(
+                    classroom_id,
+                    target_user_id,
+                    {
+                        "type": "permission_granted",
+                        "message": "ط§ط³طھط§ط¯ ط§ط¬ط§ط²ظ‡ ظ¾ط®ط´ طµظˆطھ ظˆ طھطµظˆغŒط± ط±ط§ ط¨ظ‡ ط´ظ…ط§ ط¯ط§ط¯.",
+                    },
+                )
+                await manager.broadcast(
+                    classroom_id,
+                    {
+                        "type": "system",
+                        "message": "ط§ط³طھط§ط¯ ط§ط¬ط§ط²ظ‡ طµط­ط¨طھ ط±ط§ ط¨ظ‡ غŒع©غŒ ط§ط² ط´ط§ع¯ط±ط¯ط§ظ† ط¯ط§ط¯.",
+                        "online_users": manager.get_online_users(classroom_id),
+                    },
+                )
+            elif msg_type == "revoke_broadcast" and role == "teacher":
+                target_user_id = int(data.get("target_user_id"))
+                manager.set_broadcast_permission(classroom_id, target_user_id, False)
+
+                await manager.send_personal(
+                    classroom_id,
+                    target_user_id,
+                    {
+                        "type": "permission_revoked",
+                        "message": "ط§ط¬ط§ط²ظ‡ ظ¾ط®ط´ طµظˆطھ ظˆ طھطµظˆغŒط± ط´ظ…ط§ ظ„ط؛ظˆ ط´ط¯.",
+                    },
+                )
+                await manager.broadcast(
+                    classroom_id,
+                    {
+                        "type": "stream_stopped",
+                        "user_id": target_user_id,
+                    },
+                )
+                await manager.broadcast(
+                    classroom_id,
+                    {
+                        "type": "system",
+                        "message": "ط§ط¬ط§ط²ظ‡ طµط­ط¨طھ ط´ط§ع¯ط±ط¯ ظ¾ط§غŒط§ظ† غŒط§ظپطھ.",
+                        "online_users": manager.get_online_users(classroom_id),
+                    },
+                )
+            elif msg_type == "stop_broadcast_self":
+                await manager.broadcast(
+                    classroom_id,
+                    {
+                        "type": "stream_stopped",
+                        "user_id": user_id,
+                    },
+                    exclude_ws=websocket,
+                )
+            elif msg_type in ["webrtc_offer", "webrtc_answer", "webrtc_ice"]:
+                if (
+                    role != "teacher"
+                    and not manager.is_user_allowed_to_broadcast(
+                        classroom_id, user_id, role
+                    )
+                    and msg_type == "webrtc_offer"
+                ):
+                    continue
+
+                target_id = data.get("target_id")
+                payload = {
+                    "type": msg_type,
+                    "sender_id": user_id,
+                    "sender_name": name,
+                    "role": role,
+                    "data": data.get("data"),
+                }
+                if target_id is not None:
+                    await manager.send_personal(classroom_id, int(target_id), payload)
+                else:
+                    await manager.broadcast(classroom_id, payload, exclude_ws=websocket)
+
+    except WebSocketDisconnect:
+        left_user = manager.disconnect(classroom_id, websocket)
+        if left_user:
+            await manager.broadcast(
+                classroom_id,
+                {
+                    "type": "system",
+                    "message": f"آ«{left_user['name']}آ» ط§ط² ع©ظ„ط§ط³ ط®ط§ط±ط¬ ط´ط¯.",
+                    "online_users": manager.get_online_users(classroom_id),
+                },
+            )
+            await manager.broadcast(
+                classroom_id,
+                {
+                    "type": "stream_stopped",
+                    "user_id": left_user["user_id"],
+                },
+            )
+
+
+===== FILE: D:\Programing\Barnamak\app\routers\__init__.py =====
+
+===== FILE: D:\Programing\Barnamak\app\static\classrooms.js =====
+// app/static/classrooms.js
+
+let currentUser = null;
+let currentTab = "teach"; // "teach" or "learn"
+
+document.addEventListener("DOMContentLoaded", () => {
+    initApp();
+});
+
+function initApp() {
+    const savedUser = localStorage.getItem("classita_user");
+    if (savedUser) {
+        try {
+            currentUser = JSON.parse(savedUser);
+            renderDashboard();
+            return;
+        } catch (e) {
+            localStorage.removeItem("classita_user");
+        }
+    }
+    renderLogin();
+}
+
+function renderLogin() {
+    const loginSection = document.getElementById("login-section");
+    const appSection = document.getElementById("app-section");
+    loginSection.classList.remove("hidden");
+    appSection.classList.add("hidden");
+
+    const btnLogin = document.getElementById("btn-login");
+    const nameInput = document.getElementById("display-name-input");
+
+    btnLogin.onclick = async () => {
+        const name = nameInput.value.trim();
+        if (!name) {
+            alert("ظ„ط·ظپط§ظ‹ غŒع© ظ†ط§ظ… ظˆط§ط±ط¯ ع©ظ†غŒط¯.");
+            return;
+        }
+
+        try {
+            const res = await fetch("/api/auth/guest", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name })
+            });
+
+            if (!res.ok) throw new Error("ط®ط·ط§ ط¯ط± ظˆط±ظˆط¯ ط¨ظ‡ ط³غŒط³طھظ…");
+            currentUser = await res.json();
+            localStorage.setItem("classita_user", JSON.stringify(currentUser));
+            renderDashboard();
+        } catch (err) {
+            alert(err.message);
+        }
+    };
+}
+
+function renderDashboard() {
+    const loginSection = document.getElementById("login-section");
+    const appSection = document.getElementById("app-section");
+    const loggedUserName = document.getElementById("logged-user-name");
+    const btnLogout = document.getElementById("btn-logout");
+
+    loginSection.classList.add("hidden");
+    appSection.classList.remove("hidden");
+    loggedUserName.textContent = currentUser.display_name;
+
+    btnLogout.onclick = () => {
+        localStorage.removeItem("classita_user");
+        currentUser = null;
+        renderLogin();
+    };
+
+    setupTabs();
+    setupForms();
+    setupModal();
+    loadCurrentTabClassrooms();
+}
+
+function setupTabs() {
+    const tabTeachBtn = document.getElementById("tab-teach-btn");
+    const tabLearnBtn = document.getElementById("tab-learn-btn");
+    const teachBox = document.getElementById("teach-box");
+    const learnBox = document.getElementById("learn-box");
+    const listTitle = document.getElementById("list-title");
+
+    tabTeachBtn.onclick = () => {
+        currentTab = "teach";
+        tabTeachBtn.className = "py-2 text-xs font-bold rounded-xl transition bg-white text-blue-700 shadow-sm";
+        tabLearnBtn.className = "py-2 text-xs font-bold rounded-xl transition text-slate-600";
+        teachBox.classList.remove("hidden");
+        learnBox.classList.add("hidden");
+        listTitle.textContent = "ع©ظ„ط§ط³â€Œظ‡ط§غŒ طھط¯ط±غŒط³ ط´ظ…ط§ (ط§ط³طھط§ط¯):";
+        loadCurrentTabClassrooms();
+    };
+
+    tabLearnBtn.onclick = () => {
+        currentTab = "learn";
+        tabLearnBtn.className = "py-2 text-xs font-bold rounded-xl transition bg-white text-emerald-700 shadow-sm";
+        tabTeachBtn.className = "py-2 text-xs font-bold rounded-xl transition text-slate-600";
+        teachBox.classList.add("hidden");
+        learnBox.classList.remove("hidden");
+        listTitle.textContent = "ع©ظ„ط§ط³â€Œظ‡ط§غŒغŒ ع©ظ‡ ط¯ط± ط¢ظ†â€Œظ‡ط§ ط´ط§ع¯ط±ط¯ ظ‡ط³طھغŒط¯:";
+        loadCurrentTabClassrooms();
+    };
+}
+
+function showStatus(message, isError = false) {
+    const el = document.getElementById("status-message");
+    el.classList.remove("hidden");
+    el.textContent = message;
+    if (isError) {
+        el.className = "text-xs p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200";
+    } else {
+        el.className = "text-xs p-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200";
+    }
+    setTimeout(() => {
+        el.classList.add("hidden");
+    }, 4500);
+}
+
+// طھط§ط¨ط¹ ع©ظ…ع©غŒ ط¨ط±ط§غŒ ع©ظ¾غŒ ط¨ظ‡ ع©ظ„غŒظ¾â€Œط¨ظˆط±ط¯ ط¨ط§ ظپغŒط¯ط¨ع© ط¨طµط±غŒ
+async function copyToClipboard(text, triggerBtn) {
+    try {
+        await navigator.clipboard.writeText(text);
+        if (triggerBtn) {
+            const originalHTML = triggerBtn.innerHTML;
+            triggerBtn.innerHTML = `ع©ظ¾غŒ ط´ط¯ âœ“`;
+            triggerBtn.classList.add("bg-emerald-100", "text-emerald-700", "border-emerald-300");
+            setTimeout(() => {
+                triggerBtn.innerHTML = originalHTML;
+                triggerBtn.classList.remove("bg-emerald-100", "text-emerald-700", "border-emerald-300");
+            }, 2000);
+        }
+    } catch {
+        // ط±ظˆط´ ظ¾ط´طھغŒط¨ط§ظ† ط¨ط±ط§غŒ ظ…ط±ظˆط±ع¯ط±ظ‡ط§غŒ ظ‚ط¯غŒظ…غŒâ€Œطھط±
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (triggerBtn) {
+            triggerBtn.innerText = "ع©ظ¾غŒ ط´ط¯ âœ“";
+            setTimeout(() => { triggerBtn.innerText = `ع©ط¯: ${text}`; }, 2000);
+        }
+    }
+}
+
+function setupForms() {
+    // ط§غŒط¬ط§ط¯ ع©ظ„ط§ط³ ط¬ط¯غŒط¯
+    const btnCreate = document.getElementById("btn-create-class");
+    btnCreate.onclick = async () => {
+        const title = document.getElementById("create-title").value.trim();
+        const desc = document.getElementById("create-desc").value.trim();
+
+        if (!title) {
+            showStatus("ط¹ظ†ظˆط§ظ† ع©ظ„ط§ط³ ط§ظ„ط²ط§ظ…غŒ ط§ط³طھ", true);
+            return;
+        }
+
+        try {
+            const res = await fetch("/api/classrooms/", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    title,
+                    description: desc || null,
+                    teacher_id: currentUser.id
+                })
+            });
+
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "ط®ط·ط§ ط¯ط± ط³ط§ط®طھ ع©ظ„ط§ط³");
+
+            showStatus(`ع©ظ„ط§ط³ آ«${data.title}آ» ط³ط§ط®طھظ‡ ط´ط¯. ع©ط¯ ط¯ط¹ظˆطھ: ${data.join_code}`);
+            copyToClipboard(data.join_code); // ع©ظ¾غŒ ط®ظˆط¯ع©ط§ط± ع©ط¯ ع©ظ„ط§ط³ طھط§ط²ظ‡ ط³ط§ط®طھظ‡â€Œط´ط¯ظ‡
+            document.getElementById("create-title").value = "";
+            document.getElementById("create-desc").value = "";
+            loadCurrentTabClassrooms();
+        } catch (err) {
+            showStatus(err.message, true);
+        }
+    };
+
+    // ط¹ط¶ظˆغŒطھ ط¨ط§ ع©ط¯ ط¯ط¹ظˆطھ
+    const btnJoin = document.getElementById("btn-join-class");
+    btnJoin.onclick = async () => {
+        const code = document.getElementById("join-code-input").value.trim().toUpperCase();
+
+        if (!code || code.length < 4) {
+            showStatus("ظ„ط·ظپط§ظ‹ ع©ط¯ ط¯ط¹ظˆطھ ظ…ط¹طھط¨ط± ظˆط§ط±ط¯ ع©ظ†غŒط¯", true);
+            return;
+        }
+
+        try {
+            const res = await fetch("/api/classrooms/join", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    join_code: code,
+                    user_id: currentUser.id
+                })
+            });
+
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "ع©ط¯ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ غŒط§ ظ‚ط¨ظ„ط§ظ‹ ط¹ط¶ظˆ ط´ط¯ظ‡â€Œط§غŒط¯");
+
+            showStatus(`ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط¨ظ‡ ع©ظ„ط§ط³ آ«${data.classroom.title}آ» ظ¾غŒظˆط³طھغŒط¯!`);
+            document.getElementById("join-code-input").value = "";
+            loadCurrentTabClassrooms();
+        } catch (err) {
+            showStatus(err.message, true);
+        }
+    };
+}
+
+function setupModal() {
+    const modal = document.getElementById("students-modal");
+    const btnClose = document.getElementById("btn-close-modal");
+    btnClose.onclick = () => modal.classList.add("hidden");
+}
+
+async function openStudentsModal(classId, classTitle) {
+    const modal = document.getElementById("students-modal");
+    const titleEl = document.getElementById("modal-class-title");
+    const listEl = document.getElementById("modal-students-list");
+
+    titleEl.textContent = `ط´ط§ع¯ط±ط¯ط§ظ† ع©ظ„ط§ط³ آ«${classTitle}آ»`;
+    listEl.innerHTML = '<li class="text-slate-400 text-center py-2">ط¯ط± ط­ط§ظ„ ط¨ط§ط±ع¯ط°ط§ط±غŒ...</li>';
+    modal.classList.remove("hidden");
+
+    try {
+        const res = await fetch(`/api/classrooms/${classId}/students`);
+        const students = await res.json();
+        listEl.innerHTML = "";
+
+        if (!students || students.length === 0) {
+            listEl.innerHTML = '<li class="text-slate-400 text-center py-2">ظ‡ظ†ظˆط² ع©ط³غŒ ط¹ط¶ظˆ ظ†ط´ط¯ظ‡ ط§ط³طھ.</li>';
+            return;
+        }
+
+        students.forEach(s => {
+            const li = document.createElement("li");
+            li.className = "flex items-center justify-between p-2 bg-slate-50 rounded-lg border border-slate-100";
+            li.innerHTML = `
+                <span class="font-medium text-slate-700">${s.display_name}</span>
+                <span class="text-[10px] text-slate-400">${new Date(s.joined_at).toLocaleDateString('fa-IR')}</span>
+            `;
+            listEl.appendChild(li);
+        });
+    } catch {
+        listEl.innerHTML = '<li class="text-rose-500 text-center py-2">ط®ط·ط§ ط¯ط± ط¯ط±غŒط§ظپطھ ظ„غŒط³طھ</li>';
+    }
+}
+
+async function deleteClassroom(classId) {
+    if (!confirm("ط¢غŒط§ ط§ط² ط­ط°ظپ ط§غŒظ† ع©ظ„ط§ط³ ظˆ طھظ…ط§ظ… ط§ط·ظ„ط§ط¹ط§طھ ط¢ظ† ظ…ط·ظ…ط¦ظ† ظ‡ط³طھغŒط¯طں")) return;
+
+    try {
+        const res = await fetch(`/api/classrooms/${classId}?teacher_id=${currentUser.id}`, {
+            method: "DELETE"
+        });
+        if (!res.ok) throw new Error("ط®ط·ط§ ط¯ط± ط­ط°ظپ ع©ظ„ط§ط³");
+        showStatus("ع©ظ„ط§ط³ ط¨ط§ ظ…ظˆظپظ‚غŒطھ ط­ط°ظپ ط´ط¯.");
+        loadCurrentTabClassrooms();
+    } catch (err) {
+        showStatus(err.message, true);
+    }
+}
+
+async function leaveClassroom(classId) {
+    if (!confirm("ط¢غŒط§ ظ…غŒâ€Œط®ظˆط§ظ‡غŒط¯ ط§ط² ط§غŒظ† ع©ظ„ط§ط³ ط®ط§ط±ط¬ ط´ظˆغŒط¯طں")) return;
+
+    try {
+        const res = await fetch(`/api/classrooms/leave/${classId}?user_id=${currentUser.id}`, {
+            method: "DELETE"
+        });
+        if (!res.ok) throw new Error("ط®ط·ط§ ط¯ط± ظ„ط؛ظˆ ط¹ط¶ظˆغŒطھ");
+        showStatus("ط´ظ…ط§ ط§ط² ع©ظ„ط§ط³ ط®ط§ط±ط¬ ط´ط¯غŒط¯.");
+        loadCurrentTabClassrooms();
+    } catch (err) {
+        showStatus(err.message, true);
+    }
+}
+
+async function loadCurrentTabClassrooms() {
+    const listEl = document.getElementById("classrooms-list");
+    listEl.innerHTML = '<li class="text-xs text-slate-400 py-2">ط¯ط± ط­ط§ظ„ ط¨ط§ط±ع¯ط°ط§ط±غŒ...</li>';
+
+    const endpoint = currentTab === "teach"
+        ? `/api/classrooms/teacher/${currentUser.id}`
+        : `/api/classrooms/student/${currentUser.id}`;
+
+    try {
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+
+        listEl.innerHTML = "";
+        const items = currentTab === "teach" ? data : data.map(d => d.classroom);
+
+        if (!items || items.length === 0) {
+            listEl.innerHTML = `<li class="text-xs text-slate-400 py-3 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                ${currentTab === "teach" ? "ط´ظ…ط§ ظ‡ظ†ظˆط² ع©ظ„ط§ط³غŒ ظ†ط³ط§ط®طھظ‡â€Œط§غŒط¯." : "ط¯ط± ع©ظ„ط§ط³غŒ ط¹ط¶ظˆ ظ†غŒط³طھغŒط¯."}
+            </li>`;
+            return;
+        }
+
+        items.forEach(c => {
+            const li = document.createElement("li");
+            li.className = "p-3 bg-white border border-slate-200 rounded-2xl shadow-sm flex flex-col gap-2";
+
+            if (currentTab === "teach") {
+                // ع©ط§ط±طھ ظ…ط®طµظˆطµ ط§ط³طھط§ط¯ - ط¯ع©ظ…ظ‡ ع©ظ¾غŒ ع©ط¯ ط§ط¶ط§ظپظ‡ ط´ط¯
+                li.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-slate-800 text-xs">${c.title}</span>
+                        <button class="btn-copy-code inline-flex items-center gap-1 text-[10px] bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-mono font-bold border border-blue-200 transition active:scale-95 cursor-pointer" title="ط¨ط±ط§غŒ ع©ظ¾غŒ ع©ظ„غŒع© ع©ظ†غŒط¯">
+                            <span>ع©ط¯: ${c.join_code}</span>
+                            <svg class="w-3 h-3 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                            </svg>
+                        </button>
+                    </div>
+                    ${c.description ? `<p class="text-[11px] text-slate-500">${c.description}</p>` : ""}
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-100 mt-1">
+                        <button class="btn-students text-[11px] text-blue-600 hover:text-blue-800 font-medium">ظ…ط´ط§ظ‡ط¯ظ‡ ط´ط§ع¯ط±ط¯ط§ظ†</button>
+                        <div class="flex items-center gap-2">
+                            <button class="btn-enter-class px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold transition">ظˆط±ظˆط¯ ط¨ظ‡ ع©ظ„ط§ط³</button>
+                            <button class="btn-delete text-[11px] text-rose-500 hover:text-rose-700">ط­ط°ظپ</button>
+                        </div>
+                    </div>
+                `;
+
+                // ط§ع©ط´ظ† ع©ظ„غŒع© ع©ظ¾غŒ
+                const copyBtn = li.querySelector(".btn-copy-code");
+                copyBtn.onclick = () => copyToClipboard(c.join_code, copyBtn);
+
+                li.querySelector(".btn-students").onclick = () => openStudentsModal(c.id, c.title);
+                li.querySelector(".btn-delete").onclick = () => deleteClassroom(c.id);
+                li.querySelector(".btn-enter-class").onclick = () => {
+                    window.location.href = `/room?id=${c.id}&title=${encodeURIComponent(c.title)}&role=teacher`;
+                };
+
+            } else {
+                // ع©ط§ط±طھ ظ…ط®طµظˆطµ ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²
+                li.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-slate-800 text-xs">${c.title}</span>
+                        <span class="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-mono font-bold border border-emerald-100">ط´ط§ع¯ط±ط¯</span>
+                    </div>
+                    ${c.description ? `<p class="text-[11px] text-slate-500">${c.description}</p>` : ""}
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-100 mt-1">
+                        <button class="btn-enter-class px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold transition">ظˆط±ظˆط¯ ط¨ظ‡ ع©ظ„ط§ط³</button>
+                        <button class="btn-leave text-[11px] text-rose-500 hover:text-rose-700">طھط±ع© ع©ظ„ط§ط³</button>
+                    </div>
+                `;
+
+                li.querySelector(".btn-leave").onclick = () => leaveClassroom(c.id);
+                li.querySelector(".btn-enter-class").onclick = () => {
+                    window.location.href = `/room?id=${c.id}&title=${encodeURIComponent(c.title)}&role=student`;
+                };
+            }
+
+            listEl.appendChild(li);
+        });
+    } catch {
+        listEl.innerHTML = '<li class="text-xs text-rose-500 py-2">ط®ط·ط§ ط¯ط± ط¨ط§ط±ع¯ط°ط§ط±غŒ ظپظ‡ط±ط³طھ ع©ظ„ط§ط³â€Œظ‡ط§</li>';
+    }
+}
+
+
+===== FILE: D:\Programing\Barnamak\app\static\index.html =====
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ع©ظ„ط§ط³غŒطھط§ | ع©ظ„ط§ط³ ط¢ط²ط§ط¯ ظˆ ظ‡ظˆط´ظ…ظ†ط¯</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Vazirmatn', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col items-center justify-center p-4">
+
+    <main class="w-full max-w-md bg-white rounded-3xl shadow-lg border border-slate-200/80 p-6 sm:p-8">
+        
+        <!-- ظ‡ط¯ط± ط§ظ¾ظ„غŒع©غŒط´ظ† -->
+        <header class="text-center mb-6">
+            <div class="inline-flex items-center justify-center w-12 h-12 bg-blue-100 text-blue-600 rounded-2xl mb-2 font-black text-xl">
+                ع©
+            </div>
+            <h1 class="text-2xl font-black text-slate-900 tracking-tight">ع©ظ„ط§ط³غŒطھط§</h1>
+            <p class="text-xs text-slate-400 mt-1">ظپط¶ط§غŒ ط¢ط²ط§ط¯ طھط¯ط±غŒط³طŒ غŒط§ط¯ع¯غŒط±غŒ ط¯ظˆظ†ظپط±ظ‡ ظˆ ع¯ط±ظˆظ‡غŒ</p>
+        </header>
+
+        <!-- ظپط±ظ… ظˆط±ظˆط¯ ط¢ط²ط§ط¯ (ط§ع¯ط± ظ„ط§ع¯غŒظ† ظ†ع©ط±ط¯ظ‡ ط¨ط§ط´ط¯) -->
+        <div id="login-section" class="space-y-4">
+            <div class="p-4 bg-blue-50 border border-blue-100 rounded-2xl">
+                <label for="display-name-input" class="block text-xs font-bold text-blue-900 mb-1.5">
+                    ظ†ط§ظ… ط®ظˆط¯ ط±ط§ ظˆط§ط±ط¯ ع©ظ†غŒط¯:
+                </label>
+                <input type="text" id="display-name-input" placeholder="ظ…ط«ظ„ط§ظ‹: ط§ط¨ظˆط§ظ„ظپط¶ظ„طŒ غŒط§ ط¹ظ„غŒ..." 
+                       class="w-full px-3.5 py-2.5 bg-white border border-blue-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <p class="text-[11px] text-blue-700/80 mt-1.5 leading-relaxed">
+                    ط¨ط¯ظˆظ† ظ†غŒط§ط² ط¨ظ‡ ط«ط¨طھâ€Œظ†ط§ظ… ط§ط¬ط¨ط§ط±غŒط› ظ…غŒâ€Œطھظˆط§ظ†غŒط¯ ظ‡ظ… ع©ظ„ط§ط³ طھط¯ط±غŒط³ ط®ظˆط¯طھط§ظ† ط±ط§ ط¨ط³ط§ط²غŒط¯ ظˆ ظ‡ظ… ط¯ط± ع©ظ„ط§ط³ ط¯ظˆط³طھط§ظ†طھط§ظ† ط´ط±ع©طھ ع©ظ†غŒط¯.
+                </p>
+            </div>
+            <button id="btn-login" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-[0.99]">
+                ظˆط±ظˆط¯ ط¨ظ‡ ط¨ط±ظ†ط§ظ…ظ‡
+            </button>
+        </div>
+
+        <!-- ظ¾ظ†ظ„ ط§طµظ„غŒ ط¨ط±ظ†ط§ظ…ظ‡ ظ¾ط³ ط§ط² ظˆط±ظˆط¯ -->
+        <div id="app-section" class="hidden space-y-6">
+            
+            <!-- ظ†ظˆط§ط± ع©ط§ط±ط¨ط± ظ„ط§ع¯غŒظ† ط´ط¯ظ‡ -->
+            <div class="flex items-center justify-between bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-2xl">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="text-xs text-slate-500">ع©ط§ط±ط¨ط±:</span>
+                    <span id="logged-user-name" class="text-sm font-bold text-slate-800"></span>
+                </div>
+                <button id="btn-logout" class="text-xs text-rose-500 hover:text-rose-700 font-medium">
+                    ط®ط±ظˆط¬ / طھط¹ظˆغŒط¶
+                </button>
+            </div>
+
+            <!-- طھط¨â€Œظ‡ط§ / ط§ع©ط´ظ†â€Œظ‡ط§: طھط¯ط±غŒط³ غŒط§ ط¹ط¶ظˆغŒطھ -->
+            <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
+                <button id="tab-teach-btn" class="py-2 text-xs font-bold rounded-xl transition bg-white text-blue-700 shadow-sm">
+                    طھط¯ط±غŒط³ ظ…ظ† (ظ…ط¯غŒط±غŒطھ)
+                </button>
+                <button id="tab-learn-btn" class="py-2 text-xs font-bold rounded-xl transition text-slate-600">
+                    غŒط§ط¯ع¯غŒط±غŒ ظ…ظ† (ظ¾غŒظˆط³طھظ†)
+                </button>
+            </div>
+
+            <!-- ظ…ط­طھظˆط§غŒ ظپط±ظ… ط³ط§ط®طھ ع©ظ„ط§ط³ (طھط¯ط±غŒط³) -->
+            <div id="teach-box" class="space-y-3">
+                <div class="bg-blue-50/50 border border-blue-100 p-4 rounded-2xl space-y-2.5">
+                    <h3 class="text-xs font-bold text-blue-900">ط³ط§ط®طھ ع©ظ„ط§ط³ ط¬ط¯غŒط¯</h3>
+                    <input type="text" id="create-title" placeholder="ط¹ظ†ظˆط§ظ† ع©ظ„ط§ط³ (ظ…ط«ط§ظ„: ط¢ظ…ظˆط²ط´ ظ¾ط§غŒطھظˆظ† ظ¾غŒط´ط±ظپطھظ‡)"
+                           class="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
+                    <input type="text" id="create-desc" placeholder="طھظˆط¶غŒط­ ع©ظˆطھط§ظ‡ (ط§ط®طھغŒط§ط±غŒ)"
+                           class="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
+                    <button id="btn-create-class" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
+                        ط§غŒط¬ط§ط¯ ع©ظ„ط§ط³ ظˆ ط¯ط±غŒط§ظپطھ ع©ط¯ ط¯ط¹ظˆطھ
+                    </button>
+                </div>
+            </div>
+
+            <!-- ظ…ط­طھظˆط§غŒ ظپط±ظ… ظ¾غŒظˆط³طھظ† ط¨ظ‡ ع©ظ„ط§ط³ ط¯غŒع¯ط±ط§ظ† -->
+            <div id="learn-box" class="hidden space-y-3">
+                <div class="bg-emerald-50/50 border border-emerald-100 p-4 rounded-2xl space-y-2.5">
+                    <h3 class="text-xs font-bold text-emerald-900">ظ¾غŒظˆط³طھظ† ط¨ط§ ع©ط¯ ط¯ط¹ظˆطھ ط¯ظˆط³طھطھط§ظ†</h3>
+                    <input type="text" id="join-code-input" placeholder="ع©ط¯ غ¶ ط±ظ‚ظ…غŒ ع©ظ„ط§ط³ (ظ…ط«ظ„ط§ظ‹ AB3XYZ)" maxlength="6"
+                           class="w-full px-3 py-2 text-xs text-center uppercase tracking-widest font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500">
+                    <button id="btn-join-class" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition">
+                        ظˆط±ظˆط¯ ط¨ظ‡ ط¹ظ†ظˆط§ظ† ط´ط§ع¯ط±ط¯
+                    </button>
+                </div>
+            </div>
+
+            <!-- ظ¾غŒط§ظ…â€Œظ‡ط§غŒ ط³غŒط³طھظ… -->
+            <div id="status-message" class="hidden text-xs p-3 rounded-xl"></div>
+
+            <!-- ظ„غŒط³طھ ع©ظ„ط§ط³â€Œظ‡ط§ -->
+            <div class="space-y-2">
+                <h3 id="list-title" class="text-xs font-bold text-slate-700">ع©ظ„ط§ط³â€Œظ‡ط§غŒ طھط¯ط±غŒط³ ط´ظ…ط§ (ط§ط³طھط§ط¯):</h3>
+                <ul id="classrooms-list" class="space-y-2.5 text-xs">
+                    <!-- ع©ظ„ط§ط³â€Œظ‡ط§ ط¨ظ‡ طµظˆط±طھ ط¯غŒظ†ط§ظ…غŒع© ط§ط¶ط§ظپظ‡ ظ…غŒâ€Œط´ظˆظ†ط¯ -->
+                </ul>
+            </div>
+
+        </div>
+
+        <!-- ظ…ط¯ط§ظ„ ظ…ط´ط§ظ‡ط¯ظ‡ ظ„غŒط³طھ ط´ط§ع¯ط±ط¯ط§ظ† -->
+        <div id="students-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 hidden z-50">
+            <div class="bg-white rounded-2xl max-w-xs w-full p-5 space-y-4 shadow-xl border border-slate-200">
+                <div class="flex items-center justify-between border-b pb-2">
+                    <h4 class="font-bold text-xs text-slate-800" id="modal-class-title">ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²ط§ظ† ع©ظ„ط§ط³</h4>
+                    <button id="btn-close-modal" class="text-slate-400 hover:text-slate-600 font-bold text-sm">&times;</button>
+                </div>
+                <ul id="modal-students-list" class="space-y-1.5 max-h-48 overflow-y-auto text-xs">
+                    <li class="text-slate-400 text-center py-2">ط¯ط± ط­ط§ظ„ ط¨ط§ط±ع¯ط°ط§ط±غŒ...</li>
+                </ul>
+            </div>
+        </div>
+
+    </main>
+
+    <script type="module" src="/static/classrooms.js"></script>
+</body>
+</html>
+
+
+===== FILE: D:\Programing\Barnamak\app\static\room.html =====
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ط§طھط§ظ‚ ط²ظ†ط¯ظ‡ ع©ظ„ط§ط³ | ع©ظ„ط§ط³غŒطھط§</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Vazirmatn', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-100 h-screen flex flex-col overflow-hidden">
+
+    <!-- ظ†ظˆط§ط± ط¨ط§ظ„ط§غŒ ع©ظ„ط§ط³ -->
+    <header class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shadow-xs">
+        <div class="flex items-center gap-3">
+            <a href="/" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
+                <svg class="w-5 h-5 transform rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
+            </a>
+            <div>
+                <h1 id="class-title-header" class="text-sm font-black text-slate-800">ط¯ط± ط­ط§ظ„ ط§طھطµط§ظ„ ط¨ظ‡ ع©ظ„ط§ط³...</h1>
+                <p id="class-role-badge" class="text-[10px] text-blue-600 font-semibold"></p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- ع©ظ†طھط±ظ„â€Œظ‡ط§غŒ ظ¾ط®ط´ طµظˆطھ ظˆ طھطµظˆغŒط± ط²ظ†ط¯ظ‡ -->
+            <button id="btn-toggle-mic" class="hidden items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer">
+                <span id="mic-icon">ًںژ™ï¸ڈ</span>
+                <span id="mic-text">ظ…غŒع©ط±ظˆظپظˆظ†</span>
+            </button>
+            <button id="btn-toggle-cam" class="hidden items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer">
+                <span id="cam-icon">ًں“¹</span>
+                <span id="cam-text">ط¯ظˆط±ط¨غŒظ†</span>
+            </button>
+
+            <!-- ط¯ع©ظ…ظ‡ ع¯ط²ط§ط±ط´ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨ (ظˆغŒعکظ‡ ط§ط³طھط§ط¯) -->
+            <button id="btn-attendance-report" class="hidden items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold border border-indigo-200 transition active:scale-95 cursor-pointer">
+                <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
+                </svg>
+                <span>ع¯ط²ط§ط±ط´ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨</span>
+            </button>
+
+            <button id="btn-raise-hand" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer">
+                <span>âœ‹</span>
+                <span>ط§ط¬ط§ط²ظ‡ ط³ظˆط§ظ„</span>
+            </button>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full text-[11px] font-bold border border-emerald-200">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span id="online-count">غ± ط¢ظ†ظ„ط§غŒظ†</span>
+            </span>
+        </div>
+    </header>
+
+    <!-- ط¨ط¯ظ†ظ‡ ط§طµظ„غŒ ط§طھط§ظ‚ -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- ط³طھظˆظ† ط§ط¹ط¶ط§غŒ ط¢ظ†ظ„ط§غŒظ† -->
+        <aside class="w-64 bg-white border-l border-slate-200 hidden sm:flex flex-col">
+            <div class="p-3 border-b border-slate-100 font-bold text-xs text-slate-600 flex justify-between items-center">
+                <span>ط­ط§ط¶ط±غŒظ† ط¯ط± ع©ظ„ط§ط³</span>
+                <span class="text-[10px] text-slate-400">ظ…ط¯غŒط±غŒطھ ط¯ط³طھط±ط³غŒ</span>
+            </div>
+            <ul id="online-users-list" class="flex-1 overflow-y-auto p-2 space-y-1.5 text-xs">
+                <!-- ظ„غŒط³طھ ط¢ظ†ظ„ط§غŒظ†â€Œظ‡ط§ ط¨ط§ ط¯ع©ظ…ظ‡ ط¯ط³طھط±ط³غŒ -->
+            </ul>
+        </aside>
+
+        <!-- ظ¾ظ†ظ„ ظ…غŒط§ظ†غŒ ظˆ طھط¹ط§ظ…ظ„غŒ: ظ¾ط®ط´ ط²ظ†ط¯ظ‡ ظˆ ع†طھ -->
+        <main class="flex-1 flex flex-col bg-slate-50 overflow-hidden">
+            
+            <!-- ع©ط§ط¯ط± ظ¾ط®ط´ ط²ظ†ط¯ظ‡ ع†ظ†ط¯ط±ط³ط§ظ†ظ‡â€Œط§غŒ (WebRTC Low Latency) -->
+            <div id="media-stage" class="bg-slate-900 border-b border-slate-800 p-3 flex flex-col md:flex-row gap-3 items-center justify-center min-h-[220px] max-h-[340px] transition-all">
+                
+                <!-- طھطµظˆغŒط± ط§طµظ„غŒ: ط§ط³طھط§ط¯ -->
+                <div class="relative flex-1 w-full h-full min-h-[190px] bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner">
+                    <video id="teacher-video" autoplay playsinline class="w-full h-full object-contain"></video>
+                    <div id="teacher-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-2">
+                        <div class="w-12 h-12 rounded-full bg-slate-800/80 flex items-center justify-center text-lg text-slate-300">ًں‘¨â€چًںڈ«</div>
+                        <span class="text-xs">طھطµظˆغŒط± ظˆ طµط¯ط§غŒ ط§ط³طھط§ط¯ ظ‡ظ†ظˆط² ط´ط±ظˆط¹ ظ†ط´ط¯ظ‡ ط§ط³طھ</span>
+                    </div>
+                    <div class="absolute bottom-2 right-2 px-2 py-0.5 bg-black/60 backdrop-blur-md rounded-lg text-[10px] text-white flex items-center gap-1 font-mono">
+                        <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                        <span id="teacher-video-label">ط§ط³طھط§ط¯ ع©ظ„ط§ط³</span>
+                    </div>
+                </div>
+
+                <!-- طھطµظˆغŒط± ظپط±ط¹غŒ: ط´ط§ع¯ط±ط¯ ط¯ط§ط±ط§غŒ ظ…ط¬ظˆط² -->
+                <div id="student-stream-box" class="relative w-full md:w-64 h-[190px] bg-slate-950 rounded-2xl overflow-hidden hidden flex items-center justify-center border border-indigo-900/50 shadow-inner">
+                    <video id="student-video" autoplay playsinline class="w-full h-full object-contain"></video>
+                    <div id="student-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-1">
+                        <div class="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center text-sm">ًںژ“</div>
+                        <span class="text-[11px]">ط¯ط± ط­ط§ظ„ ط§طھطµط§ظ„ ط´ط§ع¯ط±ط¯...</span>
+                    </div>
+                    <div class="absolute bottom-2 right-2 px-2 py-0.5 bg-black/60 backdrop-blur-md rounded-lg text-[10px] text-white flex items-center gap-1 font-mono">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        <span id="student-video-label">ظ¾ط§ط³ط®â€Œط¯ظ‡ظ†ط¯ظ‡</span>
+                    </div>
+                </div>
+
+            </div>
+            
+            <!-- ع©ط§ط¯ط± ط§ط¹ظ„ط§ظ†â€Œظ‡ط§ ظˆ ظ¾غŒط§ظ…â€Œظ‡ط§ -->
+            <div id="messages-container" class="flex-1 overflow-y-auto p-4 space-y-3">
+                <div class="text-center text-xs text-slate-400 py-2">
+                    ط¨ظ‡ ط§طھط§ظ‚ ع©ظ„ط§ط³ ط®ظˆط´ ط¢ظ…ط¯غŒط¯. ظ¾غŒط§ظ…â€Œظ‡ط§ ظˆ ط§ط³طھط±غŒظ… طµظˆطھغŒ-طھطµظˆغŒط±غŒ ط¨ط¯ظˆظ† طھط£ط®غŒط± ط¯ط± ط¬ط±غŒط§ظ† ط§ط³طھ.
+                </div>
+            </div>
+
+            <!-- ظ†ظˆط§ط± ط§ط±ط³ط§ظ„ ظ¾غŒط§ظ… -->
+            <footer class="p-3 bg-white border-t border-slate-200">
+                <form id="chat-form" class="flex items-center gap-2">
+                    <input type="text" id="chat-input" placeholder="ظ¾غŒط§ظ… ط®ظˆط¯ ط±ط§ ط¨ظ†ظˆغŒط³غŒط¯..." 
+                           class="flex-1 px-4 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
+                        ط§ط±ط³ط§ظ„
+                    </button>
+                </form>
+            </footer>
+
+        </main>
+    </div>
+
+    <!-- ظ…ظˆط¯ط§ظ„ ظ¾ط§غŒط´ ظ‡ظˆط´ظ…ظ†ط¯ ط²ظ…ط§ظ† ظ…ظپغŒط¯ ظˆ ط؛غŒط±ظ…ظپغŒط¯ -->
+    <div id="attendance-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
+        <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
+            <div class="p-4 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <div>
+                        <h3 class="font-bold text-sm">ظ¾ط§غŒط´ ظ‡ظˆط´ظ…ظ†ط¯ ظˆ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨ ط´ط§ع¯ط±ط¯ط§ظ†</h3>
+                        <p class="text-[11px] text-slate-300">ظ…ط­ط§ط³ط¨ظ‡ طھط¬ظ…غŒط¹غŒ ط²ظ…ط§ظ† ظ…ظپغŒط¯ (طھط¨ ظپط¹ط§ظ„) ظˆ ط§ط±ط²غŒط§ط¨غŒ ط´ط±ط· ط­ط¶ظˆط± (ط¨غŒط´ ط§ط² غµغ°ظھ ط²ظ…ط§ظ† ع©ظ„ ع©ظ„ط§ط³)</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] bg-white/10 text-emerald-300 px-2.5 py-1 rounded-full font-mono">
+                        ط¨ط±ظˆط²ط±ط³ط§ظ†غŒ ط¯ط§ط¯ظ‡â€Œظ‡ط§
+                    </span>
+                    <button id="btn-close-attendance-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
+                </div>
+            </div>
+
+            <div class="p-5 overflow-y-auto">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right text-xs">
+                        <thead>
+                            <tr class="text-slate-400 border-b border-slate-200 pb-3 font-semibold">
+                                <th class="pb-3 pr-2">ظ†ط§ظ… ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²</th>
+                                <th class="pb-3 text-center">ظˆط¶ط¹غŒطھ ط§طھطµط§ظ„</th>
+                                <th class="pb-3 text-emerald-600 font-bold">ط²ظ…ط§ظ† ظ…ظپغŒط¯ (ط¯ط± ع©ظ„ط§ط³)</th>
+                                <th class="pb-3 text-rose-500 font-bold">ط²ظ…ط§ظ† ط؛غŒط±ظ…ظپغŒط¯ (ط®ط§ط±ط¬ ط§ط² طھط¨)</th>
+                                <th class="pb-3 text-center">ط¯ط±طµط¯ ظ…ط´ط§ط±ع©طھ</th>
+                                <th class="pb-3 text-center">ظˆط¶ط¹غŒطھ ظ†ظ‡ط§غŒغŒ ط­ط¶ظˆط±</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendance-table-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="p-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <button onclick="downloadAttendancePdfReport()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>ط¯ط±غŒط§ظپطھ ظپط§غŒظ„ PDF ع¯ط²ط§ط±ط´</span>
+                </button>
+                <button id="btn-modal-done" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer">
+                    ط¨ط³طھظ† ظ¾ظ†ط¬ط±ظ‡
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/room.js"></script>
+</body>
+</html>
+
+
+===== FILE: D:\Programing\Barnamak\app\static\room.js =====
+// app/static/room.js
+
+const urlParams = new URLSearchParams(window.location.search);
+const classId = urlParams.get('id');
+const classTitle = urlParams.get('title') || 'کلاس آنلاین';
+const userRole = urlParams.get('role') || 'student';
+
+const savedUser = localStorage.getItem("classita_user");
+if (!savedUser || !classId) {
+    alert("اطلاعات ورود یا کلاس نامعتبر است.");
+    window.location.href = "/";
+}
+
+const currentUser = JSON.parse(savedUser);
+const userDisplayName = currentUser.display_name || currentUser.full_name || currentUser.first_name || currentUser.username || `کاربر ${currentUser.id}`;
+
+// مقداردهی اولیه به هدر
+document.getElementById("class-title-header").textContent = classTitle;
+document.getElementById("class-role-badge").textContent = userRole === 'teacher' ? 'نقش شما: استاد کلاس' : 'نقش شما: شاگرد';
+
+// ==================== متغیرهای WebRTC و رسانه ====================
+let localStream = null;
+let isAudioActive = false;
+let isVideoActive = false;
+let canBroadcast = (userRole === 'teacher');
+
+const peerConnections = {};
+const pendingIceCandidates = {};
+
+const rtcConfiguration = {
+    iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+    ]
+};
+
+const btnMic = document.getElementById("btn-toggle-mic");
+const btnCam = document.getElementById("btn-toggle-cam");
+const micText = document.getElementById("mic-text");
+const camText = document.getElementById("cam-text");
+
+function updateMediaControlsVisibility() {
+    if (canBroadcast) {
+        btnMic.classList.remove("hidden");
+        btnMic.classList.add("inline-flex");
+        btnCam.classList.remove("hidden");
+        btnCam.classList.add("inline-flex");
+    } else {
+        btnMic.classList.add("hidden");
+        btnMic.classList.remove("inline-flex");
+        btnCam.classList.add("hidden");
+        btnCam.classList.remove("inline-flex");
+        stopLocalStreamCompletely();
+    }
+}
+
+// ==================== مدیریت وب‌سوکت ====================
+const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+const wsUrl = `${protocol}//${window.location.host}/ws/class/${classId}?user_id=${currentUser.id}&name=${encodeURIComponent(userDisplayName)}&role=${userRole}`;
+
+let socket = null;
+
+function connectWebSocket() {
+    socket = new WebSocket(wsUrl);
+
+    socket.onopen = () => {
+        addSystemMessage("ارتباط زنده با کلاس برقرار شد.");
+        // به محض برقراری اتصال وب‌سوکت، حضور اولیه ثبت می‌شود
+        sendHeartbeat();
+    };
+
+    socket.onmessage = async (event) => {
+        const data = JSON.parse(event.data);
+
+        if (data.type === "init_state") {
+            canBroadcast = (userRole === "teacher") || data.can_broadcast;
+            updateMediaControlsVisibility();
+            if (data.online_users) {
+                updateOnlineUsers(data.online_users);
+            }
+        } else if (data.type === "chat") {
+            addChatMessage(data);
+        } else if (data.type === "system") {
+            addSystemMessage(data.message);
+            if (data.online_users) {
+                updateOnlineUsers(data.online_users);
+            }
+        } else if (data.type === "alert") {
+            addAlertMessage(data.message);
+        } else if (data.type === "permission_granted") {
+            canBroadcast = true;
+            updateMediaControlsVisibility();
+            addAlertMessage("🎙️ استاد اجازه صحبت و پخش تصویر را به شما داد.");
+            await autoStartBroadcast();
+        } else if (data.type === "permission_revoked") {
+            canBroadcast = false;
+            updateMediaControlsVisibility();
+            stopLocalStreamCompletely();
+            addAlertMessage("🔒 اجازه صحبت شما توسط استاد لغو شد.");
+        } else if (data.type === "webrtc_offer") {
+            await handleWebRtcOffer(data);
+        } else if (data.type === "webrtc_answer") {
+            await handleWebRtcAnswer(data);
+        } else if (data.type === "webrtc_ice") {
+            await handleWebRtcCandidate(data);
+        } else if (data.type === "stream_stopped") {
+            handleStreamStopped(data.user_id);
+        }
+    };
+
+    socket.onclose = () => {
+        addSystemMessage("ارتباط با کلاس قطع شد. در حال تلاش برای اتصال مجدد...");
+        setTimeout(connectWebSocket, 3000);
+    };
+}
+
+// ==================== کنترل رسانه و WebRTC ====================
+
+async function enableAudioHardware() {
+    try {
+        const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const newAudioTrack = audioStream.getAudioTracks()[0];
+        
+        if (!localStream) {
+            localStream = new MediaStream([newAudioTrack]);
+        } else {
+            localStream.getAudioTracks().forEach(t => { t.stop(); localStream.removeTrack(t); });
+            localStream.addTrack(newAudioTrack);
+        }
+        isAudioActive = true;
+        attachStreamToVideo(localStream, currentUser.id, userRole, userDisplayName, true);
+        await renegotiateAllPeers();
+    } catch (err) {
+        console.error("خطای دسترسی به میکروفون:", err);
+        addAlertMessage("امکان دسترسی به میکروفون وجود ندارد.");
+        isAudioActive = false;
+    }
+}
+
+function disableAudioHardware() {
+    if (localStream) {
+        localStream.getAudioTracks().forEach(t => {
+            t.stop();
+            localStream.removeTrack(t);
+        });
+    }
+    isAudioActive = false;
+    renegotiateAllPeers();
+}
+
+async function enableVideoHardware() {
+    try {
+        const videoStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { max: 24 } }
+        });
+        const newVideoTrack = videoStream.getVideoTracks()[0];
+
+        if (!localStream) {
+            localStream = new MediaStream([newVideoTrack]);
+        } else {
+            localStream.getVideoTracks().forEach(t => { t.stop(); localStream.removeTrack(t); });
+            localStream.addTrack(newVideoTrack);
+        }
+        isVideoActive = true;
+        attachStreamToVideo(localStream, currentUser.id, userRole, userDisplayName, true);
+        await renegotiateAllPeers();
+    } catch (err) {
+        console.error("خطای دسترسی به دوربین:", err);
+        addAlertMessage("امکان دسترسی به دوربین وجود ندارد.");
+        isVideoActive = false;
+    }
+}
+
+function disableVideoHardware() {
+    if (localStream) {
+        localStream.getVideoTracks().forEach(t => {
+            t.stop();
+            localStream.removeTrack(t);
+        });
+    }
+    isVideoActive = false;
+
+    if (userRole === 'teacher') {
+        const video = document.getElementById("teacher-video");
+        const placeholder = document.getElementById("teacher-placeholder");
+        if (video) video.srcObject = localStream && localStream.getTracks().length > 0 ? localStream : null;
+        if (placeholder && !isVideoActive) placeholder.classList.remove("hidden");
+    } else {
+        const box = document.getElementById("student-stream-box");
+        const video = document.getElementById("student-video");
+        const placeholder = document.getElementById("student-placeholder");
+        if (video) video.srcObject = localStream && localStream.getTracks().length > 0 ? localStream : null;
+        if (!isVideoActive && !isAudioActive) {
+            if (box) box.classList.add("hidden");
+            if (placeholder) placeholder.classList.remove("hidden");
+        }
+    }
+
+    renegotiateAllPeers();
+
+    if (socket && socket.readyState === WebSocket.OPEN && !isAudioActive && !isVideoActive) {
+        socket.send(JSON.stringify({ type: "stop_broadcast_self" }));
+    }
+}
+
+async function autoStartBroadcast() {
+    await enableAudioHardware();
+    updateButtonStates();
+}
+
+function stopLocalStreamCompletely() {
+    if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+    }
+    isAudioActive = false;
+    isVideoActive = false;
+    updateButtonStates();
+    handleStreamStopped(currentUser.id);
+}
+
+function getOrCreatePeerConnection(targetUserId, targetRole, targetName) {
+    if (peerConnections[targetUserId]) {
+        return peerConnections[targetUserId];
+    }
+
+    const pc = new RTCPeerConnection(rtcConfiguration);
+    peerConnections[targetUserId] = pc;
+    pendingIceCandidates[targetUserId] = [];
+
+    if (localStream && canBroadcast) {
+        localStream.getTracks().forEach(track => {
+            pc.addTrack(track, localStream);
+        });
+    }
+
+    pc.onicecandidate = (event) => {
+        if (event.candidate && socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({
+                type: "webrtc_ice",
+                target_id: targetUserId,
+                data: event.candidate
+            }));
+        }
+    };
+
+    pc.ontrack = (event) => {
+        if (event.streams && event.streams[0]) {
+            attachStreamToVideo(event.streams[0], targetUserId, targetRole, targetName, false);
+        }
+    };
+
+    pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+            handleStreamStopped(targetUserId);
+        }
+    };
+
+    return pc;
+}
+
+async function startBroadcastToPeer(targetUserId, targetRole, targetName) {
+    if (!canBroadcast) return;
+    const pc = getOrCreatePeerConnection(targetUserId, targetRole, targetName);
+
+    if (localStream) {
+        const senders = pc.getSenders();
+        localStream.getTracks().forEach(track => {
+            const alreadyAdded = senders.some(s => s.track && s.track.id === track.id);
+            if (!alreadyAdded) {
+                pc.addTrack(track, localStream);
+            }
+        });
+    }
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+
+    socket.send(JSON.stringify({
+        type: "webrtc_offer",
+        target_id: targetUserId,
+        data: offer
+    }));
+}
+
+async function renegotiateAllPeers() {
+    for (const targetId in peerConnections) {
+        const pc = peerConnections[targetId];
+        const senders = pc.getSenders();
+
+        if (localStream && canBroadcast) {
+            localStream.getTracks().forEach(track => {
+                const sender = senders.find(s => s.track && s.track.kind === track.kind);
+                if (sender) {
+                    sender.replaceTrack(track);
+                } else {
+                    pc.addTrack(track, localStream);
+                }
+            });
+
+            senders.forEach(sender => {
+                if (sender.track && !localStream.getTracks().some(t => t.id === sender.track.id)) {
+                    pc.removeTrack(sender);
+                }
+            });
+        } else {
+            senders.forEach(sender => pc.removeTrack(sender));
+        }
+
+        try {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            socket.send(JSON.stringify({
+                type: "webrtc_offer",
+                target_id: parseInt(targetId),
+                data: offer
+            }));
+        } catch (e) {
+            console.error("خطا در مذاکره وب‌آرتی‌سی:", e);
+        }
+    }
+}
+
+async function handleWebRtcOffer(msg) {
+    const senderId = msg.sender_id;
+    const pc = getOrCreatePeerConnection(senderId, msg.role, msg.sender_name);
+
+    if (localStream && canBroadcast) {
+        const senders = pc.getSenders();
+        localStream.getTracks().forEach(track => {
+            const alreadyAdded = senders.some(s => s.track && s.track.id === track.id);
+            if (!alreadyAdded) {
+                pc.addTrack(track, localStream);
+            }
+        });
+    }
+
+    await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+
+    if (pendingIceCandidates[senderId] && pendingIceCandidates[senderId].length > 0) {
+        for (const candidate of pendingIceCandidates[senderId]) {
+            await pc.addIceCandidate(candidate);
+        }
+        pendingIceCandidates[senderId] = [];
+    }
+
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    socket.send(JSON.stringify({
+        type: "webrtc_answer",
+        target_id: senderId,
+        data: answer
+    }));
+}
+
+async function handleWebRtcAnswer(msg) {
+    const pc = peerConnections[msg.sender_id];
+    if (pc) {
+        await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+        if (pendingIceCandidates[msg.sender_id] && pendingIceCandidates[msg.sender_id].length > 0) {
+            for (const candidate of pendingIceCandidates[msg.sender_id]) {
+                await pc.addIceCandidate(candidate);
+            }
+            pendingIceCandidates[msg.sender_id] = [];
+        }
+    }
+}
+
+async function handleWebRtcCandidate(msg) {
+    const pc = peerConnections[msg.sender_id];
+    if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+        try {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.data));
+        } catch (e) {
+            console.error("خطا در افزودن کاندیدای ICE:", e);
+        }
+    } else {
+        if (!pendingIceCandidates[msg.sender_id]) {
+            pendingIceCandidates[msg.sender_id] = [];
+        }
+        pendingIceCandidates[msg.sender_id].push(new RTCIceCandidate(msg.data));
+    }
+}
+
+function attachStreamToVideo(stream, uid, role, name, isLocal = false) {
+    if (role === 'teacher') {
+        const video = document.getElementById("teacher-video");
+        const placeholder = document.getElementById("teacher-placeholder");
+        const label = document.getElementById("teacher-video-label");
+
+        if (video) {
+            video.srcObject = stream;
+            video.muted = isLocal;
+            video.play().catch(() => {});
+        }
+        if (placeholder) placeholder.classList.add("hidden");
+        if (label) label.textContent = name || "استاد کلاس";
+    } else {
+        const box = document.getElementById("student-stream-box");
+        const video = document.getElementById("student-video");
+        const placeholder = document.getElementById("student-placeholder");
+        const label = document.getElementById("student-video-label");
+
+        if (box) box.classList.remove("hidden");
+        if (video) {
+            video.srcObject = stream;
+            video.muted = isLocal;
+            video.play().catch(() => {});
+        }
+        if (placeholder) placeholder.classList.add("hidden");
+        if (label) label.textContent = name || "پاسخ‌دهنده";
+    }
+}
+
+function handleStreamStopped(uid) {
+    if (peerConnections[uid]) {
+        peerConnections[uid].close();
+        delete peerConnections[uid];
+    }
+    delete pendingIceCandidates[uid];
+
+    const studentBox = document.getElementById("student-stream-box");
+    const studentVid = document.getElementById("student-video");
+    const studentPh = document.getElementById("student-placeholder");
+
+    if (uid !== currentUser.id || !canBroadcast) {
+        if (studentVid) {
+            studentVid.pause();
+            studentVid.srcObject = null;
+        }
+        if (studentPh) studentPh.classList.remove("hidden");
+        if (studentBox) studentBox.classList.add("hidden");
+    }
+
+    if (userRole !== 'teacher' && uid !== currentUser.id) {
+        const teacherVid = document.getElementById("teacher-video");
+        const teacherPh = document.getElementById("teacher-placeholder");
+        if (teacherVid) {
+            teacherVid.pause();
+            teacherVid.srcObject = null;
+        }
+        if (teacherPh) teacherPh.classList.remove("hidden");
+    }
+}
+
+function updateButtonStates() {
+    btnMic.className = isAudioActive
+        ? "inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+        : "inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer";
+    micText.textContent = isAudioActive ? "میکروفون روشن" : "میکروفون خاموش";
+
+    btnCam.className = isVideoActive
+        ? "inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+        : "inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer";
+    camText.textContent = isVideoActive ? "دوربین روشن" : "دوربین خاموش";
+}
+
+btnMic.addEventListener("click", async () => {
+    if (!canBroadcast) return;
+    if (isAudioActive) {
+        disableAudioHardware();
+    } else {
+        await enableAudioHardware();
+    }
+    updateButtonStates();
+});
+
+btnCam.addEventListener("click", async () => {
+    if (!canBroadcast) return;
+    if (isVideoActive) {
+        disableVideoHardware();
+    } else {
+        await enableVideoHardware();
+    }
+    updateButtonStates();
+});
+
+// ==================== مدیریت چت و لیست کاربران ====================
+const messagesContainer = document.getElementById("messages-container");
+const chatForm = document.getElementById("chat-form");
+const chatInput = document.getElementById("chat-input");
+const onlineCount = document.getElementById("online-count");
+const onlineUsersList = document.getElementById("online-users-list");
+const btnRaiseHand = document.getElementById("btn-raise-hand");
+
+chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = chatInput.value.trim();
+    if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+
+    socket.send(JSON.stringify({
+        type: "chat",
+        message: text
+    }));
+    chatInput.value = "";
+});
+
+btnRaiseHand.addEventListener("click", () => {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "raise_hand" }));
+        addAlertMessage("✋ شما دست خود را برای اجازه بلند کردید.");
+    }
+});
+
+function addChatMessage(data) {
+    const isMe = data.sender_id === currentUser.id;
+    const msgDiv = document.createElement("div");
+    msgDiv.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'}`;
+
+    const bubble = document.createElement("div");
+    bubble.className = `max-w-[80%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-xs ${
+        isMe ? 'bg-blue-600 text-white rounded-br-xs' : 'bg-white text-slate-800 border border-slate-200 rounded-bl-xs'
+    }`;
+
+    bubble.innerHTML = `
+        <div class="flex items-center gap-1.5 mb-1 ${isMe ? 'text-blue-100' : 'text-slate-400'} text-[10px] font-bold">
+            <span>${data.sender_name}</span>
+            <span>•</span>
+            <span>${data.time}</span>
+        </div>
+        <div>${data.message}</div>
+    `;
+
+    msgDiv.appendChild(bubble);
+    messagesContainer.appendChild(msgDiv);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+function addSystemMessage(text) {
+    const div = document.createElement("div");
+    div.className = "text-center text-[11px] text-slate-500 py-1";
+    div.textContent = text;
+    messagesContainer.appendChild(div);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+function addAlertMessage(text) {
+    const div = document.createElement("div");
+    div.className = "p-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs text-center font-bold";
+    div.textContent = text;
+    messagesContainer.appendChild(div);
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+function updateOnlineUsers(users) {
+    onlineCount.textContent = `${users.length} آنلاین`;
+    onlineUsersList.innerHTML = "";
+
+    users.forEach(u => {
+        const li = document.createElement("li");
+        li.className = "flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100";
+
+        let controls = "";
+        if (userRole === "teacher" && u.role !== "teacher") {
+            if (u.can_broadcast) {
+                controls = `<button onclick="revokeBroadcast(${u.id})" class="text-[10px] px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-lg font-bold transition cursor-pointer">لغو مجوز</button>`;
+            } else {
+                controls = `<button onclick="grantBroadcast(${u.id})" class="text-[10px] px-2 py-0.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg font-bold transition cursor-pointer">اجازه صحبت</button>`;
+            }
+        } else if (u.can_broadcast && u.role !== "teacher") {
+            controls = `<span class="text-[10px] text-emerald-600 font-bold">دارای مجوز</span>`;
+        }
+
+        li.innerHTML = `
+            <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full ${u.role === 'teacher' ? 'bg-blue-500' : 'bg-emerald-500'}"></span>
+                <span class="font-bold text-slate-700">${u.name} ${u.id === currentUser.id ? '(شما)' : ''}</span>
+            </div>
+            <div>${controls}</div>
+        `;
+        onlineUsersList.appendChild(li);
+
+        if (canBroadcast && u.id !== currentUser.id && !peerConnections[u.id]) {
+            startBroadcastToPeer(u.id, u.role, u.name);
+        }
+    });
+}
+
+window.grantBroadcast = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({
+            type: "grant_broadcast",
+            target_user_id: targetUserId
+        }));
+    }
+};
+
+window.revokeBroadcast = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({
+            type: "revoke_broadcast",
+            target_user_id: targetUserId
+        }));
+    }
+};
+
+// ==================== پایش حضور و غیاب هوشمند ====================
+let isWindowFocused = document.hasFocus();
+window.addEventListener("focus", () => { isWindowFocused = true; });
+window.addEventListener("blur", () => { isWindowFocused = false; });
+document.addEventListener("visibilitychange", () => {
+    isWindowFocused = !document.hidden;
+});
+
+function sendHeartbeat() {
+    if (!currentUser || !currentUser.id || !classId) return;
+    const heartbeatUrl = `/api/attendance/heartbeat?classroom_id=${classId}&user_id=${currentUser.id}&is_focused=${isWindowFocused}`;
+    fetch(heartbeatUrl, { method: "POST" }).catch(() => {});
+}
+
+// ارسال بلافاصله در لود صفحه برای ثبت آنی ورود
+sendHeartbeat();
+
+// تکرار منظم هر ۵ ثانیه
+setInterval(sendHeartbeat, 5000);
+
+// ثبت رویداد خروج در هنگام بستن پنجره
+window.addEventListener("beforeunload", () => {
+    if (currentUser && currentUser.id && classId) {
+        const leaveUrl = `/api/attendance/leave?classroom_id=${classId}&user_id=${currentUser.id}`;
+        navigator.sendBeacon(leaveUrl);
+    }
+});
+
+// کنترل مودال گزارش حضور و غیاب (ویژه استاد)
+const btnAttendanceReport = document.getElementById("btn-attendance-report");
+const attendanceModal = document.getElementById("attendance-modal");
+const btnCloseModal = document.getElementById("btn-close-attendance-modal");
+const btnModalDone = document.getElementById("btn-modal-done");
+const attendanceTableBody = document.getElementById("attendance-table-body");
+
+if (userRole === "teacher") {
+    btnAttendanceReport.classList.remove("hidden");
+    btnAttendanceReport.classList.add("flex");
+}
+
+btnAttendanceReport.addEventListener("click", async () => {
+    attendanceModal.classList.remove("hidden");
+    await loadAttendanceReport();
+});
+
+btnCloseModal.addEventListener("click", () => attendanceModal.classList.add("hidden"));
+btnModalDone.addEventListener("click", () => attendanceModal.classList.add("hidden"));
+
+async function loadAttendanceReport() {
+    try {
+        const res = await fetch(`/api/attendance/report/${classId}`);
+        const result = await res.json();
+        attendanceTableBody.innerHTML = "";
+
+        const students = result.students || [];
+
+        if (students.length === 0) {
+            attendanceTableBody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-400">هنوز دانش‌آموزی وارد کلاس نشده است.</td></tr>`;
+            return;
+        }
+
+        students.forEach(item => {
+            const tr = document.createElement("tr");
+            const badgeClass = item.is_officially_present 
+                ? 'bg-emerald-100 text-emerald-800' 
+                : 'bg-rose-100 text-rose-800';
+
+            tr.innerHTML = `
+                <td class="py-2.5 pr-2 font-bold text-slate-800">${item.name}</td>
+                <td class="py-2.5 text-center">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${item.is_online ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}">
+                        ${item.is_online ? 'آنلاین' : 'آفلاین'}
+                    </span>
+                </td>
+                <td class="py-2.5 text-emerald-600 font-bold">${item.active_formatted}</td>
+                <td class="py-2.5 text-rose-500 font-bold">${item.idle_formatted}</td>
+                <td class="py-2.5 text-center font-bold text-slate-700">${item.class_presence_pct}%</td>
+                <td class="py-2.5 text-center">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeClass}">
+                        ${item.official_status}
+                    </span>
+                </td>
+            `;
+            attendanceTableBody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error("خطا در دریافت گزارش حضور و غیاب:", err);
+    }
+}
+
+// دکمه خروجی PDF گزارش حضور و غیاب
+window.downloadAttendancePdfReport = function() {
+    window.open(`/api/attendance/report/${classId}/pdf`, '_blank');
+};
+
+// رفع محدودیت اتوپلی صدا در مرورگر با اولین کلیک
+document.addEventListener("click", () => {
+    const tVid = document.getElementById("teacher-video");
+    const sVid = document.getElementById("student-video");
+    if (tVid && tVid.srcObject) tVid.play().catch(() => {});
+    if (sVid && sVid.srcObject) sVid.play().catch(() => {});
+}, { once: true });
+
+// شروع اتصال وب‌سوکت
+connectWebSocket();
+
