@@ -1,52 +1,33 @@
 from datetime import datetime
-from typing import Optional
-from pydantic import BaseModel
-
-
-# مدل داده ورودی برای احراز هویت اولیه از سمت ایتا
-class AuthRequest(BaseModel):
-    init_data: str
-
-
-# مدل بازگشتی اطلاعات کاربر به فرانت‌اند
-class UserResponse(BaseModel):
-    id: int
-    eitaa_id: str
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    username: Optional[str] = None
-    is_teacher: bool
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-
-from datetime import datetime
 from typing import Optional, List
 from pydantic import BaseModel, Field
 
 
-# مدل داده ورودی برای احراز هویت اولیه از سمت ایتا
+# مدل ورود ساده و آزاد (مهمان/مستقل)
+class GuestLoginRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=50, description="نام نمایشی کاربر")
+
+
+# مدل احراز هویت ایتا
 class AuthRequest(BaseModel):
     init_data: str
 
 
-# مدل بازگشتی اطلاعات کاربر به فرانت‌اند
+# مدل بازگشتی اطلاعات کاربر
 class UserResponse(BaseModel):
     id: int
-    eitaa_id: int
+    display_name: str
+    eitaa_id: Optional[int] = None
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     username: Optional[str] = None
-    is_teacher: bool
     created_at: datetime
 
     class Config:
         from_attributes = True
 
 
-# --- اسکیماهای مدیریت کلاس درس (Classroom) ---
+# --- اسکیماهای کلاس ---
 
 
 class ClassroomCreate(BaseModel):
@@ -69,10 +50,17 @@ class ClassroomResponse(BaseModel):
 
 
 class ClassroomJoin(BaseModel):
-    join_code: str = Field(
-        ..., min_length=4, max_length=10, description="کد دعوت به کلاس"
-    )
-    user_id: int = Field(..., description="شناسه کاربر/دانش‌آموز ملحق‌شونده")
+    join_code: str = Field(..., min_length=4, max_length=10, description="کد دعوت کلاس")
+    user_id: int = Field(..., description="شناسه کاربر ملحق‌شونده")
+
+
+class StudentInfo(BaseModel):
+    id: int
+    display_name: str
+    joined_at: datetime
+
+    class Config:
+        from_attributes = True
 
 
 class EnrollmentResponse(BaseModel):

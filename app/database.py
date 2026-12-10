@@ -1,9 +1,8 @@
 import os
-
 from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy.orm import sessionmaker, declarative_base
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DB_PATH = os.path.join(BASE_DIR, "classita.db")
 DATABASE_URL = f"sqlite:///{DB_PATH}"
 
@@ -13,7 +12,7 @@ Base = declarative_base()
 
 
 def init_db():
-    from . import models  # Register models before creating tables.
+    from . import models
 
     Base.metadata.create_all(bind=engine)
 

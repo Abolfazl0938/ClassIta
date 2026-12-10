@@ -2,17 +2,39 @@ from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, T
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from .database import Base
+from datetime import datetime
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Float
+from app.database import Base
+
+
+class AttendanceRecord(Base):
+    __tablename__ = "attendance_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    classroom_id = Column(
+        Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    joined_at = Column(DateTime, default=datetime.utcnow)
+    left_at = Column(DateTime, nullable=True)
+    active_seconds = Column(Float, default=0.0)  # زمان مفید (تب فعال و در حال مشاهده)
+    idle_seconds = Column(
+        Float, default=0.0
+    )  # زمان غیرمفید (رفتن به تب دیگر، کوچک کردن مرورگر)
+    last_seen = Column(DateTime, default=datetime.utcnow)
 
 
 class User(Base):
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, index=True)
-    eitaa_id = Column(Integer, unique=True, index=True, nullable=False)
+    eitaa_id = Column(Integer, unique=True, index=True, nullable=True)
+    display_name = Column(String(100), nullable=False)
     first_name = Column(String(100), nullable=True)
     last_name = Column(String(100), nullable=True)
     username = Column(String(100), nullable=True)
-    is_teacher = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # روابط

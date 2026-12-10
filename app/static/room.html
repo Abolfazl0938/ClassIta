@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>اتاق زنده کلاس | کلاسیتا</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Vazirmatn', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-100 h-screen flex flex-col overflow-hidden">
+
+    <!-- نوار بالای کلاس -->
+    <header class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shadow-xs">
+        <div class="flex items-center gap-3">
+            <a href="/" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
+                <svg class="w-5 h-5 transform rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
+            </a>
+            <div>
+                <h1 id="class-title-header" class="text-sm font-black text-slate-800">در حال اتصال به کلاس...</h1>
+                <p id="class-role-badge" class="text-[10px] text-blue-600 font-semibold"></p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- دکمه گزارش حضور و غیاب (ویژه استاد) -->
+            <button id="btn-attendance-report" class="hidden items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold border border-indigo-200 transition active:scale-95 cursor-pointer">
+                <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
+                </svg>
+                <span>گزارش حضور و غیاب</span>
+            </button>
+
+            <button id="btn-raise-hand" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer">
+                <span>✋</span>
+                <span>اجازه سوال</span>
+            </button>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full text-[11px] font-bold border border-emerald-200">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span id="online-count">۱ آنلاین</span>
+            </span>
+        </div>
+    </header>
+
+    <!-- بدنه اصلی اتاق -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- ستون اعضای آنلاین -->
+        <aside class="w-48 bg-white border-l border-slate-200 hidden sm:flex flex-col">
+            <div class="p-3 border-b border-slate-100 font-bold text-xs text-slate-600">
+                حاضرین در کلاس
+            </div>
+            <ul id="online-users-list" class="flex-1 overflow-y-auto p-2 space-y-1 text-xs">
+                <!-- لیست آنلاین‌ها -->
+            </ul>
+        </aside>
+
+        <!-- پنل تعاملی / چت و پیام‌ها -->
+        <main class="flex-1 flex flex-col bg-slate-50">
+            
+            <!-- کادر اعلان‌ها و پیام‌ها -->
+            <div id="messages-container" class="flex-1 overflow-y-auto p-4 space-y-3">
+                <div class="text-center text-xs text-slate-400 py-2">
+                    به اتاق کلاس خوش آمدید. پیام‌های رد و بدل شده در این بخش زنده هستند.
+                </div>
+            </div>
+
+            <!-- نوار ارسال پیام -->
+            <footer class="p-3 bg-white border-t border-slate-200">
+                <form id="chat-form" class="flex items-center gap-2">
+                    <input type="text" id="chat-input" placeholder="پیام خود را بنویسید..." 
+                           class="flex-1 px-4 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
+                        ارسال
+                    </button>
+                </form>
+            </footer>
+
+        </main>
+    </div>
+
+    <!-- مودال پایش هوشمند زمان مفید و غیرمفید -->
+    <div id="attendance-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
+        <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
+            <!-- هدر مودال -->
+            <div class="p-4 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <div>
+                        <h3 class="font-bold text-sm">پایش هوشمند و تفکیک حضور شاگردان</h3>
+                        <p class="text-[11px] text-slate-300">محاسبه خودکار زمان مفید (تب فعال) در برابر زمان غیرمفید (خروج از تب)</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] bg-white/10 text-emerald-300 px-2.5 py-1 rounded-full font-mono">
+                        بروزرسانی زنده (هر ۴ ثانیه)
+                    </span>
+                    <button id="btn-close-attendance-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
+                </div>
+            </div>
+
+            <!-- جدول پایش لحظه‌ای -->
+            <div class="p-5 overflow-y-auto">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right text-xs">
+                        <thead>
+                            <tr class="text-slate-400 border-b border-slate-200 pb-3 font-semibold">
+                                <th class="pb-3 pr-2">دانش‌آموز</th>
+                                <th class="pb-3 text-center">وضعیت</th>
+                                <th class="pb-3 text-emerald-600 font-bold">زمان مفید (در کلاس)</th>
+                                <th class="pb-3 text-rose-500 font-bold">زمان غیرمفید (خارج از تب)</th>
+                                <th class="pb-3 text-center">شاخص تمرکز</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendance-table-body" class="divide-y divide-slate-100">
+                            <!-- ردیف‌های زنده اینجا قرار می‌گیرند -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- فوتر مودال -->
+            <div class="p-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <span>سیستم هر ۵ ثانیه فوکوس مرورگر دانش‌آموز را پایش می‌کند.</span>
+                <button id="btn-modal-done" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer">
+                    بستن پنجره
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/room.js"></script>
+</body>
+</html>

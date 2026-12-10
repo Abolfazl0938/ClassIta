@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 from .database import init_db
 from .routers.auth import router as auth_router
 from .routers.classrooms import router as classrooms_router
+from .routers.live import router as live_router
+from app.routers import attendance
 import os
 
 
@@ -17,19 +19,24 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ClassIta API", lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(classrooms_router)
+app.include_router(live_router)
+app.include_router(attendance.router)
 
-# مسیر پوشه استاتیک
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
-# سرو کردن فایل‌های استاتیک
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/")
 async def read_index():
-    # بازگرداندن فایل فرانت‌اند مینی‌اپ
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+@app.get("/room")
+async def read_room():
+    return FileResponse(os.path.join(STATIC_DIR, "room.html"))
 
 
 @app.get("/api/health")

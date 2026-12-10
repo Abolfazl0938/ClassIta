@@ -11,15 +11,15 @@ from ..schemas import (
     ClassroomResponse,
     ClassroomJoin,
     EnrollmentResponse,
+    StudentInfo,
 )
 
 router = APIRouter(prefix="/api/classrooms", tags=["Classrooms"])
 
 
 def generate_unique_join_code(db: Session, length: int = 6) -> str:
-    """تولید کد دعوت خوانا و غیرتکراری"""
+    """تولید کد دعوت ۶ کاراکتری خوانا بدون حروف مبهم"""
     chars = string.ascii_uppercase + string.digits
-    # حذف حروفی مثل O و 0 که ممکن است اشتباه خوانده شوند
     chars = chars.replace("O", "").replace("0", "").replace("I", "").replace("1", "")
 
     for _ in range(10):
@@ -32,15 +32,10 @@ def generate_unique_join_code(db: Session, length: int = 6) -> str:
 
 @router.post("/", response_model=ClassroomResponse, status_code=status.HTTP_201_CREATED)
 def create_classroom(payload: ClassroomCreate, db: Session = Depends(get_db)):
-    """ایجاد کلاس درس جدید توسط استاد"""
+    """ایجاد کلاس درس توسط کاربر (نقش مدرس این کلاس)"""
     teacher = db.query(User).filter(User.id == payload.teacher_id).first()
     if not teacher:
-        raise HTTPException(status_code=404, detail="کاربر استاد یافت نشد")
-
-    # اگر کاربر قبلاً به عنوان استاد علامت نخورده، نقشش را استاد می‌کنیم
-    if not teacher.is_teacher:
-        teacher.is_teacher = True
-        db.commit()
+        raise HTTPException(status_code=404, detail="کاربر ایجادکننده یافت نشد")
 
     code = generate_unique_join_code(db)
     classroom = Classroom(
@@ -58,34 +53,79 @@ def create_classroom(payload: ClassroomCreate, db: Session = Depends(get_db)):
 
 @router.get("/teacher/{teacher_id}", response_model=List[ClassroomResponse])
 def get_teacher_classrooms(teacher_id: int, db: Session = Depends(get_db)):
-    """دریافت لیست کلاس‌هایی که یک استاد ساخته است"""
+    """کلاس‌هایی که کاربر خودش تدریس و مدیریت می‌کند"""
     return db.query(Classroom).filter(Classroom.teacher_id == teacher_id).all()
+
+
+@router.delete("/{classroom_id}", status_code=status.HTTP_200_OK)
+def delete_classroom(classroom_id: int, teacher_id: int, db: Session = Depends(get_db)):
+    """حذف کامل کلاس توسط استادی که آن را ساخته است"""
+    classroom = db.query(Classroom).filter(Classroom.id == classroom_id).first()
+    if not classroom:
+        raise HTTPException(status_code=404, detail="کلاس یافت نشد")
+
+    if classroom.teacher_id != teacher_id:
+        raise HTTPException(
+            status_code=403, detail="فقط استاد سازنده کلاس امکان حذف آن را دارد"
+        )
+
+    # حذف عضویت‌های شاگردان در این کلاس
+    db.query(ClassEnrollment).filter(
+        ClassEnrollment.classroom_id == classroom.id
+    ).delete()
+
+    # حذف خود کلاس
+    db.delete(classroom)
+    db.commit()
+    return {"message": "کلاس و عضویت‌های آن با موفقیت حذف شدند"}
+
+
+@router.get("/{classroom_id}/students", response_model=List[StudentInfo])
+def get_classroom_students(classroom_id: int, db: Session = Depends(get_db)):
+    """مشاهده لیست دانش‌آموزان عضو شده در کلاس"""
+    enrollments = (
+        db.query(ClassEnrollment)
+        .filter(ClassEnrollment.classroom_id == classroom_id)
+        .all()
+    )
+    students = []
+    for enr in enrollments:
+        if enr.user:
+            students.append(
+                StudentInfo(
+                    id=enr.user.id,
+                    display_name=enr.user.display_name,
+                    joined_at=enr.joined_at,
+                )
+            )
+    return students
 
 
 @router.post(
     "/join", response_model=EnrollmentResponse, status_code=status.HTTP_201_CREATED
 )
 def join_classroom(payload: ClassroomJoin, db: Session = Depends(get_db)):
-    """عضویت دانش‌آموز در کلاس از طریق کد دعوت"""
+    """عضویت در کلاس به عنوان شاگرد با استفاده از کد دعوت"""
     user = db.query(User).filter(User.id == payload.user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="کاربر یافت نشد")
 
+    code = payload.join_code.strip().upper()
     classroom = (
         db.query(Classroom)
-        .filter(
-            Classroom.join_code == payload.join_code.strip().upper(),
-            Classroom.is_active == True,
-        )
+        .filter(Classroom.join_code == code, Classroom.is_active == True)
         .first()
     )
 
     if not classroom:
+        raise HTTPException(status_code=404, detail="کلاسی با این کد دعوت یافت نشد")
+
+    if classroom.teacher_id == user.id:
         raise HTTPException(
-            status_code=404, detail="کلاسی با این کد دعوت یافت نشد یا غیرفعال است"
+            status_code=400,
+            detail="شما مدرس این کلاس هستید و نیازی به عضویت مجدد ندارید",
         )
 
-    # بررسی عدم عضویت قبلی
     existing = (
         db.query(ClassEnrollment)
         .filter(
@@ -96,9 +136,7 @@ def join_classroom(payload: ClassroomJoin, db: Session = Depends(get_db)):
     )
 
     if existing:
-        raise HTTPException(
-            status_code=400, detail="شما پیش‌تر در این کلاس عضو شده‌اید"
-        )
+        raise HTTPException(status_code=400, detail="شما قبلاً در این کلاس عضو شده‌اید")
 
     enrollment = ClassEnrollment(user_id=user.id, classroom_id=classroom.id)
     db.add(enrollment)
@@ -107,7 +145,27 @@ def join_classroom(payload: ClassroomJoin, db: Session = Depends(get_db)):
     return enrollment
 
 
+@router.delete("/leave/{classroom_id}", status_code=status.HTTP_200_OK)
+def leave_classroom(classroom_id: int, user_id: int, db: Session = Depends(get_db)):
+    """ترک کلاس و لغو عضویت توسط شاگرد"""
+    enrollment = (
+        db.query(ClassEnrollment)
+        .filter(
+            ClassEnrollment.classroom_id == classroom_id,
+            ClassEnrollment.user_id == user_id,
+        )
+        .first()
+    )
+
+    if not enrollment:
+        raise HTTPException(status_code=404, detail="شما عضو این کلاس نیستید")
+
+    db.delete(enrollment)
+    db.commit()
+    return {"message": "با موفقیت از کلاس خارج شدید"}
+
+
 @router.get("/student/{user_id}", response_model=List[EnrollmentResponse])
 def get_student_classrooms(user_id: int, db: Session = Depends(get_db)):
-    """دریافت لیست کلاس‌هایی که یک کاربر در آن‌ها عضو است"""
+    """کلاس‌هایی که کاربر به عنوان دانش‌آموز در آن‌ها عضو است"""
     return db.query(ClassEnrollment).filter(ClassEnrollment.user_id == user_id).all()

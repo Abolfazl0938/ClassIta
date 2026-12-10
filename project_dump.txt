@@ -1,0 +1,1790 @@
+﻿
+====================
+FILE: .env
+====================
+
+BOT_TOKEN=YOUR_EITAA_BOT_TOKEN
+
+
+====================
+FILE: .gitignore
+====================
+
+__pycache__/
+*.db
+.env
+
+
+====================
+FILE: requirements.txt
+====================
+
+fastapi
+uvicorn
+httpx
+pydantic
+
+
+====================
+FILE: app\auth.py
+====================
+
+import hashlib
+import hmac
+import json
+from urllib.parse import parse_qsl
+
+
+def verify_eitaa_init_data(init_data: str, bot_token: str) -> bool:
+    """
+    اعتبارسنجی داده‌های ورودی از سمت مینی‌اپ ایتا
+    اگر داده‌ها دستکاری نشده باشند خروجی True است.
+    """
+    try:
+        # ۱. تجزیه رشته کوئری به یک دیکشنری پایتونی
+        vals = dict(parse_qsl(init_data))
+        if "hash" not in vals:
+            return False
+
+        received_hash = vals.pop("hash")
+
+        # ۲. مرتب‌سازی الفبایی کلیدها طبق استاندارد ایتا
+        data_check_string = "\n".join([f"{k}={v}" for k, v in sorted(vals.items())])
+
+        # ۳. ساخت کلید رمزنگاری با WebAppData و توکن بات
+        secret_key = hmac.new(
+            b"WebAppData", bot_token.encode(), hashlib.sha256
+        ).digest()
+
+        # ۴. محاسبه هش مورد انتظار
+        calculated_hash = hmac.new(
+            secret_key, data_check_string.encode(), hashlib.sha256
+        ).hexdigest()
+
+        # ۵. مقایسه ایمن دو مقدار هش (برای جلوگیری از Timing Attacks)
+        return hmac.compare_digest(calculated_hash, received_hash)
+    except Exception:
+        return False
+
+
+def extract_user_info(init_data: str) -> dict:
+    """
+    استخراج اطلاعات کاربر (آیدی، نام و نام‌خانوادگی) از رشته initData
+    """
+    try:
+        vals = dict(parse_qsl(init_data))
+        user_json = vals.get("user", "{}")
+        return json.loads(user_json)
+    except Exception:
+        return {}
+
+
+====================
+FILE: app\database.py
+====================
+
+import os
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, declarative_base
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_PATH = os.path.join(BASE_DIR, "classita.db")
+DATABASE_URL = f"sqlite:///{DB_PATH}"
+
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+
+def init_db():
+    from . import models
+
+    Base.metadata.create_all(bind=engine)
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+====================
+FILE: app\main.py
+====================
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from contextlib import asynccontextmanager
+from .database import init_db
+from .routers.auth import router as auth_router
+from .routers.classrooms import router as classrooms_router
+from .routers.live import router as live_router
+from app.routers import attendance
+import os
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="ClassIta API", lifespan=lifespan)
+app.include_router(auth_router)
+app.include_router(classrooms_router)
+app.include_router(live_router)
+app.include_router(attendance.router)
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+async def read_index():
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+
+@app.get("/room")
+async def read_room():
+    return FileResponse(os.path.join(STATIC_DIR, "room.html"))
+
+
+@app.get("/api/health")
+async def health_check():
+    return {"status": "ok", "app": "ClassIta"}
+
+
+====================
+FILE: app\models.py
+====================
+
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text
+from sqlalchemy.orm import relationship
+from datetime import datetime
+from .database import Base
+from datetime import datetime
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Float
+from app.database import Base
+
+
+class AttendanceRecord(Base):
+    __tablename__ = "attendance_records"
+
+    id = Column(Integer, primary_key=True, index=True)
+    classroom_id = Column(
+        Integer, ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    joined_at = Column(DateTime, default=datetime.utcnow)
+    left_at = Column(DateTime, nullable=True)
+    active_seconds = Column(Float, default=0.0)  # زمان مفید (تب فعال و در حال مشاهده)
+    idle_seconds = Column(
+        Float, default=0.0
+    )  # زمان غیرمفید (رفتن به تب دیگر، کوچک کردن مرورگر)
+    last_seen = Column(DateTime, default=datetime.utcnow)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    eitaa_id = Column(Integer, unique=True, index=True, nullable=True)
+    display_name = Column(String(100), nullable=False)
+    first_name = Column(String(100), nullable=True)
+    last_name = Column(String(100), nullable=True)
+    username = Column(String(100), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    # روابط
+    created_classrooms = relationship("Classroom", back_populates="teacher")
+    enrollments = relationship("ClassEnrollment", back_populates="user")
+
+
+class Classroom(Base):
+    __tablename__ = "classrooms"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(150), nullable=False)
+    description = Column(Text, nullable=True)
+    join_code = Column(String(10), unique=True, index=True, nullable=False)
+    teacher_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    # روابط
+    teacher = relationship("User", back_populates="created_classrooms")
+    students = relationship("ClassEnrollment", back_populates="classroom")
+
+
+class ClassEnrollment(Base):
+    __tablename__ = "class_enrollments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    classroom_id = Column(Integer, ForeignKey("classrooms.id"), nullable=False)
+    joined_at = Column(DateTime, default=datetime.utcnow)
+
+    # روابط
+    user = relationship("User", back_populates="enrollments")
+    classroom = relationship("Classroom", back_populates="students")
+
+
+====================
+FILE: app\schemas.py
+====================
+
+from datetime import datetime
+from typing import Optional, List
+from pydantic import BaseModel, Field
+
+
+# مدل ورود ساده و آزاد (مهمان/مستقل)
+class GuestLoginRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=50, description="نام نمایشی کاربر")
+
+
+# مدل احراز هویت ایتا
+class AuthRequest(BaseModel):
+    init_data: str
+
+
+# مدل بازگشتی اطلاعات کاربر
+class UserResponse(BaseModel):
+    id: int
+    display_name: str
+    eitaa_id: Optional[int] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    username: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# --- اسکیماهای کلاس ---
+
+
+class ClassroomCreate(BaseModel):
+    title: str = Field(..., min_length=2, max_length=150, description="عنوان کلاس")
+    description: Optional[str] = Field(None, max_length=500, description="توضیحات کلاس")
+    teacher_id: int = Field(..., description="شناسه استادی که کلاس را می‌سازد")
+
+
+class ClassroomResponse(BaseModel):
+    id: int
+    title: str
+    description: Optional[str] = None
+    join_code: str
+    teacher_id: int
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class ClassroomJoin(BaseModel):
+    join_code: str = Field(..., min_length=4, max_length=10, description="کد دعوت کلاس")
+    user_id: int = Field(..., description="شناسه کاربر ملحق‌شونده")
+
+
+class StudentInfo(BaseModel):
+    id: int
+    display_name: str
+    joined_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class EnrollmentResponse(BaseModel):
+    id: int
+    user_id: int
+    classroom_id: int
+    joined_at: datetime
+    classroom: ClassroomResponse
+
+    class Config:
+        from_attributes = True
+
+
+====================
+FILE: app\routers\attendance.py
+====================
+
+# app/routers/attendance.py
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+from datetime import datetime
+from typing import List
+
+from app.database import get_db
+from app.models import AttendanceRecord, User
+
+router = APIRouter(prefix="/api/attendance", tags=["Attendance"])
+
+
+def format_duration(seconds: int) -> str:
+    """تبدیل ثانیه به نمایش زیبا دقیقه و ثانیه"""
+    mins = seconds // 60
+    secs = seconds % 60
+    if mins > 0:
+        return f"{mins} دقیقه و {secs} ثانیه"
+    return f"{secs} ثانیه"
+
+
+@router.post("/heartbeat")
+def attendance_heartbeat(
+    classroom_id: int = Query(...),
+    user_id: int = Query(...),
+    is_focused: bool = Query(...),
+    db: Session = Depends(get_db),
+):
+    """
+    دریافت پالس ۵ ثانیه‌ای از مرورگر کاربر و افزایش زمان مفید یا غیرمفید
+    """
+    record = (
+        db.query(AttendanceRecord)
+        .filter(
+            AttendanceRecord.classroom_id == classroom_id,
+            AttendanceRecord.user_id == user_id,
+            AttendanceRecord.left_at == None,
+        )
+        .order_by(AttendanceRecord.id.desc())
+        .first()
+    )
+
+    now = datetime.utcnow()
+
+    # اگر رکوردی هنوز ایجاد نشده بود، رکورد ورود جدید بساز
+    if not record:
+        record = AttendanceRecord(
+            classroom_id=classroom_id,
+            user_id=user_id,
+            joined_at=now,
+            last_seen=now,
+            active_seconds=5 if is_focused else 0,
+            idle_seconds=0 if is_focused else 5,
+        )
+        db.add(record)
+    else:
+        # افزایش ۵ ثانیه بر اساس وضعیت فوکوس تب
+        if is_focused:
+            record.active_seconds = (record.active_seconds or 0) + 5
+        else:
+            record.idle_seconds = (record.idle_seconds or 0) + 5
+
+        record.last_seen = now
+
+    db.commit()
+    return {"status": "ok"}
+
+
+@router.post("/leave")
+def attendance_leave(
+    classroom_id: int = Query(...),
+    user_id: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    """
+    ثبت خروج کاربر هنگام بستن صفحه
+    """
+    record = (
+        db.query(AttendanceRecord)
+        .filter(
+            AttendanceRecord.classroom_id == classroom_id,
+            AttendanceRecord.user_id == user_id,
+            AttendanceRecord.left_at == None,
+        )
+        .order_by(AttendanceRecord.id.desc())
+        .first()
+    )
+
+    if record:
+        record.left_at = datetime.utcnow()
+        db.commit()
+
+    return {"status": "left"}
+
+
+@router.get("/report/{classroom_id}")
+def get_classroom_attendance_report(classroom_id: int, db: Session = Depends(get_db)):
+    """
+    گزارش زنده و جامع حضور و غیاب برای نمایش در مودال استاد
+    """
+    records = (
+        db.query(AttendanceRecord)
+        .filter(AttendanceRecord.classroom_id == classroom_id)
+        .all()
+    )
+
+    now = datetime.utcnow()
+    report = []
+
+    for r in records:
+        user = db.query(User).filter(User.id == r.user_id).first()
+        name = user.display_name if user else f"کاربر {r.user_id}"
+
+        # اگر کاربر در ۱۲ ثانیه گذشته پالس فرستاده باشد، آنلاین محسوب می‌شود
+        is_online = False
+        if r.left_at is None and r.last_seen:
+            time_diff = (now - r.last_seen).total_seconds()
+            if time_diff <= 12:
+                is_online = True
+
+        active = r.active_seconds or 0
+        idle = r.idle_seconds or 0
+        total = active + idle
+
+        # درصد تمرکز و مشارکت مفید
+        efficiency = round((active / total * 100)) if total > 0 else 0
+
+        status_text = (
+            "آنلاین در کلاس"
+            if is_online
+            else (f"خروج در {r.left_at.strftime('%H:%M')}" if r.left_at else "آفلاین")
+        )
+
+        report.append(
+            {
+                "user_id": r.user_id,
+                "name": name,
+                "joined_at": r.joined_at.strftime("%H:%M:%S") if r.joined_at else "--",
+                "is_online": is_online,
+                "status_text": status_text,
+                "active_seconds": active,
+                "idle_seconds": idle,
+                "active_formatted": format_duration(active),
+                "idle_formatted": format_duration(idle),
+                "efficiency_percentage": efficiency,
+            }
+        )
+
+    return report
+
+
+====================
+FILE: app\routers\auth.py
+====================
+
+import os
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from ..auth import extract_user_info, verify_eitaa_init_data
+from ..database import get_db
+from ..models import User
+from ..schemas import AuthRequest, GuestLoginRequest, UserResponse
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+@router.post("/guest", response_model=UserResponse, status_code=status.HTTP_200_OK)
+def guest_login(payload: GuestLoginRequest, db: Session = Depends(get_db)):
+    """ورود سریع و بدون دردسر با نام دلخواه برای تست یا استفاده آزاد"""
+    cleaned_name = payload.name.strip()
+    if not cleaned_name:
+        raise HTTPException(status_code=400, detail="نام نمی‌تواند خالی باشد")
+
+    # پیدا کردن کاربر با همین نام یا ساخت کاربر جدید
+    user = db.query(User).filter(User.display_name == cleaned_name).first()
+    if not user:
+        user = User(
+            display_name=cleaned_name,
+            first_name=cleaned_name,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    return user
+
+
+@router.post("/eitaa", response_model=UserResponse)
+def authenticate_eitaa(payload: AuthRequest, db: Session = Depends(get_db)):
+    """احراز هویت استاندارد مینی‌اپ ایتا در صورت وجود توکن بات"""
+    bot_token = os.getenv("EITAA_BOT_TOKEN")
+    if not bot_token:
+        raise HTTPException(status_code=503, detail="Eitaa bot token is not configured")
+
+    if not verify_eitaa_init_data(payload.init_data, bot_token):
+        raise HTTPException(status_code=401, detail="Invalid Eitaa initData")
+
+    user_data = extract_user_info(payload.init_data)
+    eitaa_id = user_data.get("id")
+    if eitaa_id is None:
+        raise HTTPException(status_code=400, detail="User ID is missing from initData")
+
+    user = db.query(User).filter(User.eitaa_id == int(eitaa_id)).first()
+    first_name = user_data.get("first_name", "کاربر")
+    last_name = user_data.get("last_name", "")
+    full_name = f"{first_name} {last_name}".strip()
+
+    if user is None:
+        user = User(
+            eitaa_id=int(eitaa_id),
+            display_name=full_name or f"کاربر {eitaa_id}",
+            first_name=first_name,
+            last_name=last_name,
+            username=user_data.get("username"),
+        )
+    else:
+        user.first_name = first_name
+        user.last_name = last_name
+        user.username = user_data.get("username")
+        user.display_name = full_name or user.display_name
+
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    return user
+
+
+====================
+FILE: app\routers\classrooms.py
+====================
+
+import secrets
+import string
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from typing import List
+
+from ..database import get_db
+from ..models import Classroom, ClassEnrollment, User
+from ..schemas import (
+    ClassroomCreate,
+    ClassroomResponse,
+    ClassroomJoin,
+    EnrollmentResponse,
+    StudentInfo,
+)
+
+router = APIRouter(prefix="/api/classrooms", tags=["Classrooms"])
+
+
+def generate_unique_join_code(db: Session, length: int = 6) -> str:
+    """تولید کد دعوت ۶ کاراکتری خوانا بدون حروف مبهم"""
+    chars = string.ascii_uppercase + string.digits
+    chars = chars.replace("O", "").replace("0", "").replace("I", "").replace("1", "")
+
+    for _ in range(10):
+        code = "".join(secrets.choice(chars) for _ in range(length))
+        exists = db.query(Classroom).filter(Classroom.join_code == code).first()
+        if not exists:
+            return code
+    raise HTTPException(status_code=500, detail="خطا در تولید کد یکتای کلاس")
+
+
+@router.post("/", response_model=ClassroomResponse, status_code=status.HTTP_201_CREATED)
+def create_classroom(payload: ClassroomCreate, db: Session = Depends(get_db)):
+    """ایجاد کلاس درس توسط کاربر (نقش مدرس این کلاس)"""
+    teacher = db.query(User).filter(User.id == payload.teacher_id).first()
+    if not teacher:
+        raise HTTPException(status_code=404, detail="کاربر ایجادکننده یافت نشد")
+
+    code = generate_unique_join_code(db)
+    classroom = Classroom(
+        title=payload.title,
+        description=payload.description,
+        join_code=code,
+        teacher_id=teacher.id,
+        is_active=True,
+    )
+    db.add(classroom)
+    db.commit()
+    db.refresh(classroom)
+    return classroom
+
+
+@router.get("/teacher/{teacher_id}", response_model=List[ClassroomResponse])
+def get_teacher_classrooms(teacher_id: int, db: Session = Depends(get_db)):
+    """کلاس‌هایی که کاربر خودش تدریس و مدیریت می‌کند"""
+    return db.query(Classroom).filter(Classroom.teacher_id == teacher_id).all()
+
+
+@router.delete("/{classroom_id}", status_code=status.HTTP_200_OK)
+def delete_classroom(classroom_id: int, teacher_id: int, db: Session = Depends(get_db)):
+    """حذف کامل کلاس توسط استادی که آن را ساخته است"""
+    classroom = db.query(Classroom).filter(Classroom.id == classroom_id).first()
+    if not classroom:
+        raise HTTPException(status_code=404, detail="کلاس یافت نشد")
+
+    if classroom.teacher_id != teacher_id:
+        raise HTTPException(
+            status_code=403, detail="فقط استاد سازنده کلاس امکان حذف آن را دارد"
+        )
+
+    # حذف عضویت‌های شاگردان در این کلاس
+    db.query(ClassEnrollment).filter(
+        ClassEnrollment.classroom_id == classroom.id
+    ).delete()
+
+    # حذف خود کلاس
+    db.delete(classroom)
+    db.commit()
+    return {"message": "کلاس و عضویت‌های آن با موفقیت حذف شدند"}
+
+
+@router.get("/{classroom_id}/students", response_model=List[StudentInfo])
+def get_classroom_students(classroom_id: int, db: Session = Depends(get_db)):
+    """مشاهده لیست دانش‌آموزان عضو شده در کلاس"""
+    enrollments = (
+        db.query(ClassEnrollment)
+        .filter(ClassEnrollment.classroom_id == classroom_id)
+        .all()
+    )
+    students = []
+    for enr in enrollments:
+        if enr.user:
+            students.append(
+                StudentInfo(
+                    id=enr.user.id,
+                    display_name=enr.user.display_name,
+                    joined_at=enr.joined_at,
+                )
+            )
+    return students
+
+
+@router.post(
+    "/join", response_model=EnrollmentResponse, status_code=status.HTTP_201_CREATED
+)
+def join_classroom(payload: ClassroomJoin, db: Session = Depends(get_db)):
+    """عضویت در کلاس به عنوان شاگرد با استفاده از کد دعوت"""
+    user = db.query(User).filter(User.id == payload.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="کاربر یافت نشد")
+
+    code = payload.join_code.strip().upper()
+    classroom = (
+        db.query(Classroom)
+        .filter(Classroom.join_code == code, Classroom.is_active == True)
+        .first()
+    )
+
+    if not classroom:
+        raise HTTPException(status_code=404, detail="کلاسی با این کد دعوت یافت نشد")
+
+    if classroom.teacher_id == user.id:
+        raise HTTPException(
+            status_code=400,
+            detail="شما مدرس این کلاس هستید و نیازی به عضویت مجدد ندارید",
+        )
+
+    existing = (
+        db.query(ClassEnrollment)
+        .filter(
+            ClassEnrollment.user_id == user.id,
+            ClassEnrollment.classroom_id == classroom.id,
+        )
+        .first()
+    )
+
+    if existing:
+        raise HTTPException(status_code=400, detail="شما قبلاً در این کلاس عضو شده‌اید")
+
+    enrollment = ClassEnrollment(user_id=user.id, classroom_id=classroom.id)
+    db.add(enrollment)
+    db.commit()
+    db.refresh(enrollment)
+    return enrollment
+
+
+@router.delete("/leave/{classroom_id}", status_code=status.HTTP_200_OK)
+def leave_classroom(classroom_id: int, user_id: int, db: Session = Depends(get_db)):
+    """ترک کلاس و لغو عضویت توسط شاگرد"""
+    enrollment = (
+        db.query(ClassEnrollment)
+        .filter(
+            ClassEnrollment.classroom_id == classroom_id,
+            ClassEnrollment.user_id == user_id,
+        )
+        .first()
+    )
+
+    if not enrollment:
+        raise HTTPException(status_code=404, detail="شما عضو این کلاس نیستید")
+
+    db.delete(enrollment)
+    db.commit()
+    return {"message": "با موفقیت از کلاس خارج شدید"}
+
+
+@router.get("/student/{user_id}", response_model=List[EnrollmentResponse])
+def get_student_classrooms(user_id: int, db: Session = Depends(get_db)):
+    """کلاس‌هایی که کاربر به عنوان دانش‌آموز در آن‌ها عضو است"""
+    return db.query(ClassEnrollment).filter(ClassEnrollment.user_id == user_id).all()
+
+
+====================
+FILE: app\routers\live.py
+====================
+
+# app/routers/live.py
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from typing import Dict, List
+import json
+from datetime import datetime
+
+router = APIRouter(prefix="/ws", tags=["Live Classroom"])
+
+
+class ConnectionManager:
+    def __init__(self):
+        # ساختار: { classroom_id: [ { "ws": WebSocket, "user_id": int, "name": str, "role": str } ] }
+        self.active_rooms: Dict[int, List[dict]] = {}
+
+    async def connect(
+        self,
+        classroom_id: int,
+        websocket: WebSocket,
+        user_id: int,
+        user_name: str,
+        role: str,
+    ):
+        await websocket.accept()
+        if classroom_id not in self.active_rooms:
+            self.active_rooms[classroom_id] = []
+
+        self.active_rooms[classroom_id].append(
+            {"ws": websocket, "user_id": user_id, "name": user_name, "role": role}
+        )
+
+        # ارسال پیام اعلام ورود به سایر حاضرین
+        await self.broadcast(
+            classroom_id,
+            {
+                "type": "system",
+                "message": f"«{user_name}» وارد کلاس شد.",
+                "online_users": self.get_online_users(classroom_id),
+            },
+        )
+
+    def disconnect(self, classroom_id: int, websocket: WebSocket):
+        if classroom_id in self.active_rooms:
+            user_info = next(
+                (u for u in self.active_rooms[classroom_id] if u["ws"] == websocket),
+                None,
+            )
+            self.active_rooms[classroom_id] = [
+                u for u in self.active_rooms[classroom_id] if u["ws"] != websocket
+            ]
+
+            if not self.active_rooms[classroom_id]:
+                del self.active_rooms[classroom_id]
+            return user_info
+        return None
+
+    def get_online_users(self, classroom_id: int) -> List[dict]:
+        if classroom_id not in self.active_rooms:
+            return []
+        # برگرداندن لیست یونیک کاربران آنلاین
+        users = []
+        seen = set()
+        for item in self.active_rooms[classroom_id]:
+            if item["user_id"] not in seen:
+                seen.add(item["user_id"])
+                users.append(
+                    {"id": item["user_id"], "name": item["name"], "role": item["role"]}
+                )
+        return users
+
+    async def broadcast(self, classroom_id: int, data: dict):
+        if classroom_id in self.active_rooms:
+            message_text = json.dumps(data, ensure_ascii=False)
+            for connection in self.active_rooms[classroom_id]:
+                try:
+                    await connection["ws"].send_text(message_text)
+                except Exception:
+                    pass
+
+
+manager = ConnectionManager()
+
+
+@router.websocket("/class/{classroom_id}")
+async def websocket_classroom_endpoint(
+    websocket: WebSocket,
+    classroom_id: int,
+    user_id: int,
+    name: str,
+    role: str = "student",
+):
+    await manager.connect(classroom_id, websocket, user_id, name, role)
+    try:
+        while True:
+            raw_data = await websocket.receive_text()
+            data = json.loads(raw_data)
+            msg_type = data.get("type", "chat")
+
+            if msg_type == "chat":
+                # پیام متنی چت کلاسی
+                await manager.broadcast(
+                    classroom_id,
+                    {
+                        "type": "chat",
+                        "sender_id": user_id,
+                        "sender_name": name,
+                        "role": role,
+                        "message": data.get("message", ""),
+                        "time": datetime.now().strftime("%H:%M"),
+                    },
+                )
+            elif msg_type == "raise_hand":
+                # اجازه صحبت / اجازه سوال
+                await manager.broadcast(
+                    classroom_id,
+                    {"type": "alert", "message": f"✋ {name} دست خود را بلند کرد."},
+                )
+    except WebSocketDisconnect:
+        left_user = manager.disconnect(classroom_id, websocket)
+        if left_user:
+            await manager.broadcast(
+                classroom_id,
+                {
+                    "type": "system",
+                    "message": f"«{left_user['name']}» از کلاس خارج شد.",
+                    "online_users": manager.get_online_users(classroom_id),
+                },
+            )
+
+
+====================
+FILE: app\routers\__init__.py
+====================
+
+
+
+====================
+FILE: app\static\classrooms.js
+====================
+
+// app/static/classrooms.js
+
+let currentUser = null;
+let currentTab = "teach"; // "teach" or "learn"
+
+document.addEventListener("DOMContentLoaded", () => {
+    initApp();
+});
+
+function initApp() {
+    const savedUser = localStorage.getItem("classita_user");
+    if (savedUser) {
+        try {
+            currentUser = JSON.parse(savedUser);
+            renderDashboard();
+            return;
+        } catch (e) {
+            localStorage.removeItem("classita_user");
+        }
+    }
+    renderLogin();
+}
+
+function renderLogin() {
+    const loginSection = document.getElementById("login-section");
+    const appSection = document.getElementById("app-section");
+    loginSection.classList.remove("hidden");
+    appSection.classList.add("hidden");
+
+    const btnLogin = document.getElementById("btn-login");
+    const nameInput = document.getElementById("display-name-input");
+
+    btnLogin.onclick = async () => {
+        const name = nameInput.value.trim();
+        if (!name) {
+            alert("لطفاً یک نام وارد کنید.");
+            return;
+        }
+
+        try {
+            const res = await fetch("/api/auth/guest", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name })
+            });
+
+            if (!res.ok) throw new Error("خطا در ورود به سیستم");
+            currentUser = await res.json();
+            localStorage.setItem("classita_user", JSON.stringify(currentUser));
+            renderDashboard();
+        } catch (err) {
+            alert(err.message);
+        }
+    };
+}
+
+function renderDashboard() {
+    const loginSection = document.getElementById("login-section");
+    const appSection = document.getElementById("app-section");
+    const loggedUserName = document.getElementById("logged-user-name");
+    const btnLogout = document.getElementById("btn-logout");
+
+    loginSection.classList.add("hidden");
+    appSection.classList.remove("hidden");
+    loggedUserName.textContent = currentUser.display_name;
+
+    btnLogout.onclick = () => {
+        localStorage.removeItem("classita_user");
+        currentUser = null;
+        renderLogin();
+    };
+
+    setupTabs();
+    setupForms();
+    setupModal();
+    loadCurrentTabClassrooms();
+}
+
+function setupTabs() {
+    const tabTeachBtn = document.getElementById("tab-teach-btn");
+    const tabLearnBtn = document.getElementById("tab-learn-btn");
+    const teachBox = document.getElementById("teach-box");
+    const learnBox = document.getElementById("learn-box");
+    const listTitle = document.getElementById("list-title");
+
+    tabTeachBtn.onclick = () => {
+        currentTab = "teach";
+        tabTeachBtn.className = "py-2 text-xs font-bold rounded-xl transition bg-white text-blue-700 shadow-sm";
+        tabLearnBtn.className = "py-2 text-xs font-bold rounded-xl transition text-slate-600";
+        teachBox.classList.remove("hidden");
+        learnBox.classList.add("hidden");
+        listTitle.textContent = "کلاس‌های تدریس شما (استاد):";
+        loadCurrentTabClassrooms();
+    };
+
+    tabLearnBtn.onclick = () => {
+        currentTab = "learn";
+        tabLearnBtn.className = "py-2 text-xs font-bold rounded-xl transition bg-white text-emerald-700 shadow-sm";
+        tabTeachBtn.className = "py-2 text-xs font-bold rounded-xl transition text-slate-600";
+        teachBox.classList.add("hidden");
+        learnBox.classList.remove("hidden");
+        listTitle.textContent = "کلاس‌هایی که در آن‌ها شاگرد هستید:";
+        loadCurrentTabClassrooms();
+    };
+}
+
+function showStatus(message, isError = false) {
+    const el = document.getElementById("status-message");
+    el.classList.remove("hidden");
+    el.textContent = message;
+    if (isError) {
+        el.className = "text-xs p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200";
+    } else {
+        el.className = "text-xs p-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200";
+    }
+    setTimeout(() => {
+        el.classList.add("hidden");
+    }, 4500);
+}
+
+// تابع کمکی برای کپی به کلیپ‌بورد با فیدبک بصری
+async function copyToClipboard(text, triggerBtn) {
+    try {
+        await navigator.clipboard.writeText(text);
+        if (triggerBtn) {
+            const originalHTML = triggerBtn.innerHTML;
+            triggerBtn.innerHTML = `کپی شد ✓`;
+            triggerBtn.classList.add("bg-emerald-100", "text-emerald-700", "border-emerald-300");
+            setTimeout(() => {
+                triggerBtn.innerHTML = originalHTML;
+                triggerBtn.classList.remove("bg-emerald-100", "text-emerald-700", "border-emerald-300");
+            }, 2000);
+        }
+    } catch {
+        // روش پشتیبان برای مرورگرهای قدیمی‌تر
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (triggerBtn) {
+            triggerBtn.innerText = "کپی شد ✓";
+            setTimeout(() => { triggerBtn.innerText = `کد: ${text}`; }, 2000);
+        }
+    }
+}
+
+function setupForms() {
+    // ایجاد کلاس جدید
+    const btnCreate = document.getElementById("btn-create-class");
+    btnCreate.onclick = async () => {
+        const title = document.getElementById("create-title").value.trim();
+        const desc = document.getElementById("create-desc").value.trim();
+
+        if (!title) {
+            showStatus("عنوان کلاس الزامی است", true);
+            return;
+        }
+
+        try {
+            const res = await fetch("/api/classrooms/", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    title,
+                    description: desc || null,
+                    teacher_id: currentUser.id
+                })
+            });
+
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "خطا در ساخت کلاس");
+
+            showStatus(`کلاس «${data.title}» ساخته شد. کد دعوت: ${data.join_code}`);
+            copyToClipboard(data.join_code); // کپی خودکار کد کلاس تازه ساخته‌شده
+            document.getElementById("create-title").value = "";
+            document.getElementById("create-desc").value = "";
+            loadCurrentTabClassrooms();
+        } catch (err) {
+            showStatus(err.message, true);
+        }
+    };
+
+    // عضویت با کد دعوت
+    const btnJoin = document.getElementById("btn-join-class");
+    btnJoin.onclick = async () => {
+        const code = document.getElementById("join-code-input").value.trim().toUpperCase();
+
+        if (!code || code.length < 4) {
+            showStatus("لطفاً کد دعوت معتبر وارد کنید", true);
+            return;
+        }
+
+        try {
+            const res = await fetch("/api/classrooms/join", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    join_code: code,
+                    user_id: currentUser.id
+                })
+            });
+
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || "کد نامعتبر است یا قبلاً عضو شده‌اید");
+
+            showStatus(`با موفقیت به کلاس «${data.classroom.title}» پیوستید!`);
+            document.getElementById("join-code-input").value = "";
+            loadCurrentTabClassrooms();
+        } catch (err) {
+            showStatus(err.message, true);
+        }
+    };
+}
+
+function setupModal() {
+    const modal = document.getElementById("students-modal");
+    const btnClose = document.getElementById("btn-close-modal");
+    btnClose.onclick = () => modal.classList.add("hidden");
+}
+
+async function openStudentsModal(classId, classTitle) {
+    const modal = document.getElementById("students-modal");
+    const titleEl = document.getElementById("modal-class-title");
+    const listEl = document.getElementById("modal-students-list");
+
+    titleEl.textContent = `شاگردان کلاس «${classTitle}»`;
+    listEl.innerHTML = '<li class="text-slate-400 text-center py-2">در حال بارگذاری...</li>';
+    modal.classList.remove("hidden");
+
+    try {
+        const res = await fetch(`/api/classrooms/${classId}/students`);
+        const students = await res.json();
+        listEl.innerHTML = "";
+
+        if (!students || students.length === 0) {
+            listEl.innerHTML = '<li class="text-slate-400 text-center py-2">هنوز کسی عضو نشده است.</li>';
+            return;
+        }
+
+        students.forEach(s => {
+            const li = document.createElement("li");
+            li.className = "flex items-center justify-between p-2 bg-slate-50 rounded-lg border border-slate-100";
+            li.innerHTML = `
+                <span class="font-medium text-slate-700">${s.display_name}</span>
+                <span class="text-[10px] text-slate-400">${new Date(s.joined_at).toLocaleDateString('fa-IR')}</span>
+            `;
+            listEl.appendChild(li);
+        });
+    } catch {
+        listEl.innerHTML = '<li class="text-rose-500 text-center py-2">خطا در دریافت لیست</li>';
+    }
+}
+
+async function deleteClassroom(classId) {
+    if (!confirm("آیا از حذف این کلاس و تمام اطلاعات آن مطمئن هستید؟")) return;
+
+    try {
+        const res = await fetch(`/api/classrooms/${classId}?teacher_id=${currentUser.id}`, {
+            method: "DELETE"
+        });
+        if (!res.ok) throw new Error("خطا در حذف کلاس");
+        showStatus("کلاس با موفقیت حذف شد.");
+        loadCurrentTabClassrooms();
+    } catch (err) {
+        showStatus(err.message, true);
+    }
+}
+
+async function leaveClassroom(classId) {
+    if (!confirm("آیا می‌خواهید از این کلاس خارج شوید؟")) return;
+
+    try {
+        const res = await fetch(`/api/classrooms/leave/${classId}?user_id=${currentUser.id}`, {
+            method: "DELETE"
+        });
+        if (!res.ok) throw new Error("خطا در لغو عضویت");
+        showStatus("شما از کلاس خارج شدید.");
+        loadCurrentTabClassrooms();
+    } catch (err) {
+        showStatus(err.message, true);
+    }
+}
+
+async function loadCurrentTabClassrooms() {
+    const listEl = document.getElementById("classrooms-list");
+    listEl.innerHTML = '<li class="text-xs text-slate-400 py-2">در حال بارگذاری...</li>';
+
+    const endpoint = currentTab === "teach"
+        ? `/api/classrooms/teacher/${currentUser.id}`
+        : `/api/classrooms/student/${currentUser.id}`;
+
+    try {
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+
+        listEl.innerHTML = "";
+        const items = currentTab === "teach" ? data : data.map(d => d.classroom);
+
+        if (!items || items.length === 0) {
+            listEl.innerHTML = `<li class="text-xs text-slate-400 py-3 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                ${currentTab === "teach" ? "شما هنوز کلاسی نساخته‌اید." : "در کلاسی عضو نیستید."}
+            </li>`;
+            return;
+        }
+
+        items.forEach(c => {
+            const li = document.createElement("li");
+            li.className = "p-3 bg-white border border-slate-200 rounded-2xl shadow-sm flex flex-col gap-2";
+
+            if (currentTab === "teach") {
+                // کارت مخصوص استاد - دکمه کپی کد اضافه شد
+                li.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-slate-800 text-xs">${c.title}</span>
+                        <button class="btn-copy-code inline-flex items-center gap-1 text-[10px] bg-blue-50 hover:bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-mono font-bold border border-blue-200 transition active:scale-95 cursor-pointer" title="برای کپی کلیک کنید">
+                            <span>کد: ${c.join_code}</span>
+                            <svg class="w-3 h-3 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                            </svg>
+                        </button>
+                    </div>
+                    ${c.description ? `<p class="text-[11px] text-slate-500">${c.description}</p>` : ""}
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-100 mt-1">
+                        <button class="btn-students text-[11px] text-blue-600 hover:text-blue-800 font-medium">مشاهده شاگردان</button>
+                        <div class="flex items-center gap-2">
+                            <button class="btn-enter-class px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold transition">ورود به کلاس</button>
+                            <button class="btn-delete text-[11px] text-rose-500 hover:text-rose-700">حذف</button>
+                        </div>
+                    </div>
+                `;
+
+                // اکشن کلیک کپی
+                const copyBtn = li.querySelector(".btn-copy-code");
+                copyBtn.onclick = () => copyToClipboard(c.join_code, copyBtn);
+
+                li.querySelector(".btn-students").onclick = () => openStudentsModal(c.id, c.title);
+                li.querySelector(".btn-delete").onclick = () => deleteClassroom(c.id);
+                li.querySelector(".btn-enter-class").onclick = () => {
+                    window.location.href = `/room?id=${c.id}&title=${encodeURIComponent(c.title)}&role=teacher`;
+                };
+
+            } else {
+                // کارت مخصوص دانش‌آموز
+                li.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-slate-800 text-xs">${c.title}</span>
+                        <span class="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-mono font-bold border border-emerald-100">شاگرد</span>
+                    </div>
+                    ${c.description ? `<p class="text-[11px] text-slate-500">${c.description}</p>` : ""}
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-100 mt-1">
+                        <button class="btn-enter-class px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold transition">ورود به کلاس</button>
+                        <button class="btn-leave text-[11px] text-rose-500 hover:text-rose-700">ترک کلاس</button>
+                    </div>
+                `;
+
+                li.querySelector(".btn-leave").onclick = () => leaveClassroom(c.id);
+                li.querySelector(".btn-enter-class").onclick = () => {
+                    window.location.href = `/room?id=${c.id}&title=${encodeURIComponent(c.title)}&role=student`;
+                };
+            }
+
+            listEl.appendChild(li);
+        });
+    } catch {
+        listEl.innerHTML = '<li class="text-xs text-rose-500 py-2">خطا در بارگذاری فهرست کلاس‌ها</li>';
+    }
+}
+
+
+====================
+FILE: app\static\index.html
+====================
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>کلاسیتا | کلاس آزاد و هوشمند</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Vazirmatn', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col items-center justify-center p-4">
+
+    <main class="w-full max-w-md bg-white rounded-3xl shadow-lg border border-slate-200/80 p-6 sm:p-8">
+        
+        <!-- هدر اپلیکیشن -->
+        <header class="text-center mb-6">
+            <div class="inline-flex items-center justify-center w-12 h-12 bg-blue-100 text-blue-600 rounded-2xl mb-2 font-black text-xl">
+                ک
+            </div>
+            <h1 class="text-2xl font-black text-slate-900 tracking-tight">کلاسیتا</h1>
+            <p class="text-xs text-slate-400 mt-1">فضای آزاد تدریس، یادگیری دونفره و گروهی</p>
+        </header>
+
+        <!-- فرم ورود آزاد (اگر لاگین نکرده باشد) -->
+        <div id="login-section" class="space-y-4">
+            <div class="p-4 bg-blue-50 border border-blue-100 rounded-2xl">
+                <label for="display-name-input" class="block text-xs font-bold text-blue-900 mb-1.5">
+                    نام خود را وارد کنید:
+                </label>
+                <input type="text" id="display-name-input" placeholder="مثلاً: ابوالفضل، یا علی..." 
+                       class="w-full px-3.5 py-2.5 bg-white border border-blue-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <p class="text-[11px] text-blue-700/80 mt-1.5 leading-relaxed">
+                    بدون نیاز به ثبت‌نام اجباری؛ می‌توانید هم کلاس تدریس خودتان را بسازید و هم در کلاس دوستانتان شرکت کنید.
+                </p>
+            </div>
+            <button id="btn-login" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-[0.99]">
+                ورود به برنامه
+            </button>
+        </div>
+
+        <!-- پنل اصلی برنامه پس از ورود -->
+        <div id="app-section" class="hidden space-y-6">
+            
+            <!-- نوار کاربر لاگین شده -->
+            <div class="flex items-center justify-between bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-2xl">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="text-xs text-slate-500">کاربر:</span>
+                    <span id="logged-user-name" class="text-sm font-bold text-slate-800"></span>
+                </div>
+                <button id="btn-logout" class="text-xs text-rose-500 hover:text-rose-700 font-medium">
+                    خروج / تعویض
+                </button>
+            </div>
+
+            <!-- تب‌ها / اکشن‌ها: تدریس یا عضویت -->
+            <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
+                <button id="tab-teach-btn" class="py-2 text-xs font-bold rounded-xl transition bg-white text-blue-700 shadow-sm">
+                    تدریس من (مدیریت)
+                </button>
+                <button id="tab-learn-btn" class="py-2 text-xs font-bold rounded-xl transition text-slate-600">
+                    یادگیری من (پیوستن)
+                </button>
+            </div>
+
+            <!-- محتوای فرم ساخت کلاس (تدریس) -->
+            <div id="teach-box" class="space-y-3">
+                <div class="bg-blue-50/50 border border-blue-100 p-4 rounded-2xl space-y-2.5">
+                    <h3 class="text-xs font-bold text-blue-900">ساخت کلاس جدید</h3>
+                    <input type="text" id="create-title" placeholder="عنوان کلاس (مثال: آموزش پایتون پیشرفته)"
+                           class="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
+                    <input type="text" id="create-desc" placeholder="توضیح کوتاه (اختیاری)"
+                           class="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
+                    <button id="btn-create-class" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
+                        ایجاد کلاس و دریافت کد دعوت
+                    </button>
+                </div>
+            </div>
+
+            <!-- محتوای فرم پیوستن به کلاس دیگران -->
+            <div id="learn-box" class="hidden space-y-3">
+                <div class="bg-emerald-50/50 border border-emerald-100 p-4 rounded-2xl space-y-2.5">
+                    <h3 class="text-xs font-bold text-emerald-900">پیوستن با کد دعوت دوستتان</h3>
+                    <input type="text" id="join-code-input" placeholder="کد ۶ رقمی کلاس (مثلاً AB3XYZ)" maxlength="6"
+                           class="w-full px-3 py-2 text-xs text-center uppercase tracking-widest font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500">
+                    <button id="btn-join-class" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition">
+                        ورود به عنوان شاگرد
+                    </button>
+                </div>
+            </div>
+
+            <!-- پیام‌های سیستم -->
+            <div id="status-message" class="hidden text-xs p-3 rounded-xl"></div>
+
+            <!-- لیست کلاس‌ها -->
+            <div class="space-y-2">
+                <h3 id="list-title" class="text-xs font-bold text-slate-700">کلاس‌های تدریس شما (استاد):</h3>
+                <ul id="classrooms-list" class="space-y-2.5 text-xs">
+                    <!-- کلاس‌ها به صورت دینامیک اضافه می‌شوند -->
+                </ul>
+            </div>
+
+        </div>
+
+        <!-- مدال مشاهده لیست شاگردان -->
+        <div id="students-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 hidden z-50">
+            <div class="bg-white rounded-2xl max-w-xs w-full p-5 space-y-4 shadow-xl border border-slate-200">
+                <div class="flex items-center justify-between border-b pb-2">
+                    <h4 class="font-bold text-xs text-slate-800" id="modal-class-title">دانش‌آموزان کلاس</h4>
+                    <button id="btn-close-modal" class="text-slate-400 hover:text-slate-600 font-bold text-sm">&times;</button>
+                </div>
+                <ul id="modal-students-list" class="space-y-1.5 max-h-48 overflow-y-auto text-xs">
+                    <li class="text-slate-400 text-center py-2">در حال بارگذاری...</li>
+                </ul>
+            </div>
+        </div>
+
+    </main>
+
+    <script type="module" src="/static/classrooms.js"></script>
+</body>
+</html>
+
+
+====================
+FILE: app\static\room.html
+====================
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>اتاق زنده کلاس | کلاسیتا</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Vazirmatn', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-100 h-screen flex flex-col overflow-hidden">
+
+    <!-- نوار بالای کلاس -->
+    <header class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shadow-xs">
+        <div class="flex items-center gap-3">
+            <a href="/" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
+                <svg class="w-5 h-5 transform rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
+            </a>
+            <div>
+                <h1 id="class-title-header" class="text-sm font-black text-slate-800">در حال اتصال به کلاس...</h1>
+                <p id="class-role-badge" class="text-[10px] text-blue-600 font-semibold"></p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- دکمه گزارش حضور و غیاب (ویژه استاد) -->
+            <button id="btn-attendance-report" class="hidden items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold border border-indigo-200 transition active:scale-95 cursor-pointer">
+                <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
+                </svg>
+                <span>گزارش حضور و غیاب</span>
+            </button>
+
+            <button id="btn-raise-hand" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer">
+                <span>✋</span>
+                <span>اجازه سوال</span>
+            </button>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full text-[11px] font-bold border border-emerald-200">
+                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span id="online-count">۱ آنلاین</span>
+            </span>
+        </div>
+    </header>
+
+    <!-- بدنه اصلی اتاق -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- ستون اعضای آنلاین -->
+        <aside class="w-48 bg-white border-l border-slate-200 hidden sm:flex flex-col">
+            <div class="p-3 border-b border-slate-100 font-bold text-xs text-slate-600">
+                حاضرین در کلاس
+            </div>
+            <ul id="online-users-list" class="flex-1 overflow-y-auto p-2 space-y-1 text-xs">
+                <!-- لیست آنلاین‌ها -->
+            </ul>
+        </aside>
+
+        <!-- پنل تعاملی / چت و پیام‌ها -->
+        <main class="flex-1 flex flex-col bg-slate-50">
+            
+            <!-- کادر اعلان‌ها و پیام‌ها -->
+            <div id="messages-container" class="flex-1 overflow-y-auto p-4 space-y-3">
+                <div class="text-center text-xs text-slate-400 py-2">
+                    به اتاق کلاس خوش آمدید. پیام‌های رد و بدل شده در این بخش زنده هستند.
+                </div>
+            </div>
+
+            <!-- نوار ارسال پیام -->
+            <footer class="p-3 bg-white border-t border-slate-200">
+                <form id="chat-form" class="flex items-center gap-2">
+                    <input type="text" id="chat-input" placeholder="پیام خود را بنویسید..." 
+                           class="flex-1 px-4 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
+                        ارسال
+                    </button>
+                </form>
+            </footer>
+
+        </main>
+    </div>
+
+    <!-- مودال پایش هوشمند زمان مفید و غیرمفید -->
+    <div id="attendance-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
+        <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
+            <!-- هدر مودال -->
+            <div class="p-4 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <div>
+                        <h3 class="font-bold text-sm">پایش هوشمند و تفکیک حضور شاگردان</h3>
+                        <p class="text-[11px] text-slate-300">محاسبه خودکار زمان مفید (تب فعال) در برابر زمان غیرمفید (خروج از تب)</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="text-[10px] bg-white/10 text-emerald-300 px-2.5 py-1 rounded-full font-mono">
+                        بروزرسانی زنده (هر ۴ ثانیه)
+                    </span>
+                    <button id="btn-close-attendance-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
+                </div>
+            </div>
+
+            <!-- جدول پایش لحظه‌ای -->
+            <div class="p-5 overflow-y-auto">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right text-xs">
+                        <thead>
+                            <tr class="text-slate-400 border-b border-slate-200 pb-3 font-semibold">
+                                <th class="pb-3 pr-2">دانش‌آموز</th>
+                                <th class="pb-3 text-center">وضعیت</th>
+                                <th class="pb-3 text-emerald-600 font-bold">زمان مفید (در کلاس)</th>
+                                <th class="pb-3 text-rose-500 font-bold">زمان غیرمفید (خارج از تب)</th>
+                                <th class="pb-3 text-center">شاخص تمرکز</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendance-table-body" class="divide-y divide-slate-100">
+                            <!-- ردیف‌های زنده اینجا قرار می‌گیرند -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- فوتر مودال -->
+            <div class="p-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <span>سیستم هر ۵ ثانیه فوکوس مرورگر دانش‌آموز را پایش می‌کند.</span>
+                <button id="btn-modal-done" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer">
+                    بستن پنجره
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/room.js"></script>
+</body>
+</html>
+
+
+====================
+FILE: app\static\room.js
+====================
+
+// app/static/room.js
+
+const urlParams = new URLSearchParams(window.location.search);
+const classId = urlParams.get('id');
+const classTitle = urlParams.get('title') || 'کلاس آنلاین';
+const userRole = urlParams.get('role') || 'student';
+
+const savedUser = localStorage.getItem("classita_user");
+if (!savedUser || !classId) {
+    alert("اطلاعات ورود یا کلاس نامعتبر است.");
+    window.location.href = "/";
+}
+
+const currentUser = JSON.parse(savedUser);
+
+// مقداردهی اولیه به هدر
+document.getElementById("class-title-header").textContent = classTitle;
+document.getElementById("class-role-badge").textContent = userRole === 'teacher' ? 'نقش شما: استاد کلاس' : 'نقش شما: شاگرد';
+
+// ==================== مدیریت وب‌سوکت ====================
+const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+const wsUrl = `${protocol}//${window.location.host}/ws/class/${classId}?user_id=${currentUser.id}&name=${encodeURIComponent(currentUser.display_name)}&role=${userRole}`;
+
+let socket = null;
+
+function connectWebSocket() {
+    socket = new WebSocket(wsUrl);
+
+    socket.onopen = () => {
+        addSystemMessage("ارتباط زنده با کلاس برقرار شد.");
+    };
+
+    socket.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+
+        if (data.type === "chat") {
+            addChatMessage(data);
+        } else if (data.type === "system") {
+            addSystemMessage(data.message);
+            if (data.online_users) {
+                updateOnlineUsers(data.online_users);
+            }
+        } else if (data.type === "alert") {
+            addAlertMessage(data.message);
+        }
+    };
+
+    socket.onclose = () => {
+        addSystemMessage("ارتباط با کلاس قطع شد. در حال اتصال مجدد...");
+        setTimeout(connectWebSocket, 3000);
+    };
+}
+
+function addChatMessage(data) {
+    const container = document.getElementById("messages-container");
+    const isMe = data.sender_id === currentUser.id;
+
+    const div = document.createElement("div");
+    div.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'}`;
+
+    div.innerHTML = `
+        <div class="flex items-center gap-1.5 mb-1 text-[11px] text-slate-400">
+            <span class="font-bold ${data.role === 'teacher' ? 'text-blue-600' : 'text-slate-600'}">${data.sender_name}</span>
+            <span>${data.time}</span>
+        </div>
+        <div class="max-w-xs sm:max-w-md px-3.5 py-2 rounded-2xl text-xs leading-relaxed ${
+            isMe ? 'bg-blue-600 text-white rounded-br-none' : 'bg-white border border-slate-200 text-slate-800 rounded-bl-none shadow-xs'
+        }">
+            ${data.message}
+        </div>
+    `;
+
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+}
+
+function addSystemMessage(text) {
+    const container = document.getElementById("messages-container");
+    const div = document.createElement("div");
+    div.className = "text-center my-1";
+    div.innerHTML = `<span class="px-2.5 py-1 bg-slate-200/70 text-slate-600 text-[10px] rounded-full">${text}</span>`;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+}
+
+function addAlertMessage(text) {
+    const container = document.getElementById("messages-container");
+    const div = document.createElement("div");
+    div.className = "text-center my-1";
+    div.innerHTML = `<span class="px-3 py-1 bg-amber-100 border border-amber-200 text-amber-800 font-bold text-xs rounded-xl shadow-xs">${text}</span>`;
+    container.appendChild(div);
+    container.scrollTop = container.scrollHeight;
+}
+
+function updateOnlineUsers(users) {
+    const list = document.getElementById("online-users-list");
+    const countEl = document.getElementById("online-count");
+    countEl.textContent = `${users.length} آنلاین`;
+    list.innerHTML = "";
+
+    users.forEach(u => {
+        const li = document.createElement("li");
+        li.className = "flex items-center justify-between p-1.5 rounded-lg bg-slate-50 border border-slate-100";
+        li.innerHTML = `
+            <span class="font-medium text-slate-700 truncate">${u.name}</span>
+            <span class="text-[9px] px-1.5 py-0.5 rounded ${u.role === 'teacher' ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-600'}">
+                ${u.role === 'teacher' ? 'استاد' : 'شاگرد'}
+            </span>
+        `;
+        list.appendChild(li);
+    });
+}
+
+// رویداد ارسال پیام
+document.getElementById("chat-form").onsubmit = (e) => {
+    e.preventDefault();
+    const input = document.getElementById("chat-input");
+    const msg = input.value.trim();
+    if (!msg || !socket || socket.readyState !== WebSocket.OPEN) return;
+
+    socket.send(JSON.stringify({ type: "chat", message: msg }));
+    input.value = "";
+};
+
+// دست بلند کردن
+document.getElementById("btn-raise-hand").onclick = () => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: "raise_hand" }));
+};
+
+// ==================== هارت‌بیت دقیق حضور (۵ ثانیه‌ای) ====================
+let isWindowFocused = !document.hidden;
+
+window.addEventListener("focus", () => { isWindowFocused = true; });
+window.addEventListener("blur", () => { isWindowFocused = false; });
+document.addEventListener("visibilitychange", () => {
+    isWindowFocused = !document.hidden;
+});
+
+function sendAttendancePulse() {
+    if (currentUser && classId) {
+        fetch(`/api/attendance/heartbeat?classroom_id=${classId}&user_id=${currentUser.id}&is_focused=${isWindowFocused}`, {
+            method: "POST"
+        }).catch(() => {});
+    }
+}
+
+// ارسال اولین پالس بلافاصله
+sendAttendancePulse();
+
+// پالس مداوم هر ۵ ثانیه
+setInterval(sendAttendancePulse, 5000);
+
+// هنگام بستن یا لود مجدد صفحه
+window.addEventListener("beforeunload", () => {
+    if (currentUser && classId) {
+        navigator.sendBeacon(`/api/attendance/leave?classroom_id=${classId}&user_id=${currentUser.id}`);
+    }
+});
+
+// ==================== پنل زنده گزارش استاد ====================
+let attendancePollingTimer = null;
+
+function initTeacherAttendance() {
+    const reportBtn = document.getElementById("btn-attendance-report");
+    const modal = document.getElementById("attendance-modal");
+    const btnClose = document.getElementById("btn-close-attendance-modal");
+    const btnDone = document.getElementById("btn-modal-done");
+
+    if (userRole !== "teacher" || !reportBtn) return;
+
+    // نمایش دکمه برای استاد
+    reportBtn.classList.remove("hidden");
+    reportBtn.classList.add("inline-flex");
+
+    const closeModal = () => {
+        modal.classList.add("hidden");
+        if (attendancePollingTimer) {
+            clearInterval(attendancePollingTimer);
+            attendancePollingTimer = null;
+        }
+    };
+
+    const openModal = () => {
+        modal.classList.remove("hidden");
+        loadAttendanceReport();
+
+        // پایش زنده و رفرش هر ۴ ثانیه برای دیدن ثانیه‌شمار
+        if (!attendancePollingTimer) {
+            attendancePollingTimer = setInterval(loadAttendanceReport, 4000);
+        }
+    };
+
+    reportBtn.onclick = openModal;
+    btnClose.onclick = closeModal;
+    btnDone.onclick = closeModal;
+}
+
+async function loadAttendanceReport() {
+    const tbody = document.getElementById("attendance-table-body");
+    try {
+        const res = await fetch(`/api/attendance/report/${classId}`);
+        if (!res.ok) return;
+        const list = await res.json();
+
+        if (!list || list.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-slate-400">هنوز رکوردی ثبت نشده است.</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = "";
+        list.forEach(item => {
+            const tr = document.createElement("tr");
+            tr.className = "hover:bg-slate-50 transition border-b border-slate-100";
+
+            const statusHtml = item.is_online
+                ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping"></span> آنلاین
+                   </span>`
+                : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">
+                     ${item.status_text}
+                   </span>`;
+
+            let barColor = "bg-emerald-500";
+            if (item.efficiency_percentage < 50) barColor = "bg-rose-500";
+            else if (item.efficiency_percentage < 75) barColor = "bg-amber-500";
+
+            tr.innerHTML = `
+                <td class="py-3 pr-2">
+                    <span class="font-bold text-slate-800">${item.name}</span>
+                    <span class="block text-[10px] text-slate-400 font-mono">ورود: ${item.joined_at}</span>
+                </td>
+                <td class="py-3 text-center">${statusHtml}</td>
+                <td class="py-3">
+                    <span class="font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg inline-block border border-emerald-100">
+                        ⚡ ${item.active_formatted}
+                    </span>
+                </td>
+                <td class="py-3">
+                    <span class="font-bold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-lg inline-block border border-rose-100">
+                        💤 ${item.idle_formatted}
+                    </span>
+                </td>
+                <td class="py-3 text-center">
+                    <div class="flex items-center justify-center gap-2">
+                        <div class="w-16 bg-slate-200 rounded-full h-2 overflow-hidden">
+                            <div class="${barColor} h-2 rounded-full transition-all duration-500" style="width: ${item.efficiency_percentage}%"></div>
+                        </div>
+                        <span class="font-mono font-bold text-[11px] text-slate-700">${item.efficiency_percentage}%</span>
+                    </div>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    } catch (e) {
+        console.error("خطا در بارگذاری گزارش:", e);
+    }
+}
+
+// راه‌اندازی پس از بارگذاری صفحه
+document.addEventListener("DOMContentLoaded", () => {
+    initTeacherAttendance();
+});
+
+// اتصال به وب‌سوکت
+connectWebSocket();
+

@@ -3,101 +3,122 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>کلاسیتا | مدرسه هوشمند ایتا</title>
-    <!-- استایل Tailwind CSS -->
+    <title>کلاسیتا | کلاس آزاد و هوشمند</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
     <style>
         body { font-family: 'Vazirmatn', sans-serif; }
     </style>
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col items-center justify-center p-4">
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col items-center justify-center p-4">
 
-    <div class="w-full max-w-md bg-white rounded-2xl shadow-xl p-6 text-center border border-slate-100">
-        <div class="bg-indigo-600 text-white w-16 h-16 rounded-2xl mx-auto flex items-center justify-center text-2xl font-bold mb-4 shadow-lg shadow-indigo-200">
-            📚
-        </div>
-        <h1 class="text-2xl font-bold text-slate-900">کلاسیتا (ClassIta)</h1>
-        <p class="text-sm text-slate-500 mt-1">مدرسه هوشمند در جیب شما</p>
+    <main class="w-full max-w-md bg-white rounded-3xl shadow-lg border border-slate-200/80 p-6 sm:p-8">
+        
+        <!-- هدر اپلیکیشن -->
+        <header class="text-center mb-6">
+            <div class="inline-flex items-center justify-center w-12 h-12 bg-blue-100 text-blue-600 rounded-2xl mb-2 font-black text-xl">
+                ک
+            </div>
+            <h1 class="text-2xl font-black text-slate-900 tracking-tight">کلاسیتا</h1>
+            <p class="text-xs text-slate-400 mt-1">فضای آزاد تدریس، یادگیری دونفره و گروهی</p>
+        </header>
 
-        <!-- وضعیت اتصال و مشخصات کاربر -->
-        <div id="user-greeting" class="mt-6 p-4 bg-indigo-50 rounded-xl text-indigo-900 text-sm transition-all duration-300">
-            در حال اتصال به ایتا و دریافت اطلاعات کاربر...
-        </div>
-
-        <!-- دکمه‌های اصلی ماژول‌ها -->
-        <div class="mt-6 grid grid-cols-2 gap-3">
-            <button id="btn-live" class="p-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium transition shadow-md shadow-indigo-100 text-sm">
-                🎥 کلاس زنده
+        <!-- فرم ورود آزاد (اگر لاگین نکرده باشد) -->
+        <div id="login-section" class="space-y-4">
+            <div class="p-4 bg-blue-50 border border-blue-100 rounded-2xl">
+                <label for="display-name-input" class="block text-xs font-bold text-blue-900 mb-1.5">
+                    نام خود را وارد کنید:
+                </label>
+                <input type="text" id="display-name-input" placeholder="مثلاً: ابوالفضل، یا علی..." 
+                       class="w-full px-3.5 py-2.5 bg-white border border-blue-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <p class="text-[11px] text-blue-700/80 mt-1.5 leading-relaxed">
+                    بدون نیاز به ثبت‌نام اجباری؛ می‌توانید هم کلاس تدریس خودتان را بسازید و هم در کلاس دوستانتان شرکت کنید.
+                </p>
+            </div>
+            <button id="btn-login" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-[0.99]">
+                ورود به برنامه
             </button>
-            <button id="btn-quiz" class="p-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-medium transition shadow-md shadow-emerald-100 text-sm">
-                📝 آزمون آنلاین
-            </button>
         </div>
-    </div>
 
-    <!-- اسکریپت مینی‌اپ ایتا -->
-    <script src="https://st.eitaa.com/js/telegram-web-app.js"></script>
-    <script>
-        document.addEventListener("DOMContentLoaded", async () => {
-            const greetingEl = document.getElementById("user-greeting");
+        <!-- پنل اصلی برنامه پس از ورود -->
+        <div id="app-section" class="hidden space-y-6">
             
-            // شناسایی شیء WebApp (ایتا یا تلگرام)
-            const webApp = window.Eitaa?.WebApp || window.Telegram?.WebApp;
+            <!-- نوار کاربر لاگین شده -->
+            <div class="flex items-center justify-between bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-2xl">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="text-xs text-slate-500">کاربر:</span>
+                    <span id="logged-user-name" class="text-sm font-bold text-slate-800"></span>
+                </div>
+                <button id="btn-logout" class="text-xs text-rose-500 hover:text-rose-700 font-medium">
+                    خروج / تعویض
+                </button>
+            </div>
 
-            if (webApp) {
-                try {
-                    webApp.ready();
-                    webApp.expand();
-                } catch (e) {
-                    console.warn("WebApp init warning:", e);
-                }
-            }
+            <!-- تب‌ها / اکشن‌ها: تدریس یا عضویت -->
+            <div class="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
+                <button id="tab-teach-btn" class="py-2 text-xs font-bold rounded-xl transition bg-white text-blue-700 shadow-sm">
+                    تدریس من (مدیریت)
+                </button>
+                <button id="tab-learn-btn" class="py-2 text-xs font-bold rounded-xl transition text-slate-600">
+                    یادگیری من (پیوستن)
+                </button>
+            </div>
 
-            const initData = webApp?.initData;
+            <!-- محتوای فرم ساخت کلاس (تدریس) -->
+            <div id="teach-box" class="space-y-3">
+                <div class="bg-blue-50/50 border border-blue-100 p-4 rounded-2xl space-y-2.5">
+                    <h3 class="text-xs font-bold text-blue-900">ساخت کلاس جدید</h3>
+                    <input type="text" id="create-title" placeholder="عنوان کلاس (مثال: آموزش پایتون پیشرفته)"
+                           class="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
+                    <input type="text" id="create-desc" placeholder="توضیح کوتاه (اختیاری)"
+                           class="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500">
+                    <button id="btn-create-class" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
+                        ایجاد کلاس و دریافت کد دعوت
+                    </button>
+                </div>
+            </div>
 
-            // اگر خارج از محیط ایتا اجرا شده باشد
-            if (!initData) {
-                greetingEl.className = "mt-6 p-4 bg-amber-50 text-amber-900 rounded-xl text-sm border border-amber-200";
-                greetingEl.innerHTML = `
-                    <div class="font-medium">حالت پیش‌نمایش مرورگر</div>
-                    <div class="text-xs text-amber-700 mt-1">برنامه خارج از محیط ایتا اجرا شده است.</div>
-                `;
-                return;
-            }
+            <!-- محتوای فرم پیوستن به کلاس دیگران -->
+            <div id="learn-box" class="hidden space-y-3">
+                <div class="bg-emerald-50/50 border border-emerald-100 p-4 rounded-2xl space-y-2.5">
+                    <h3 class="text-xs font-bold text-emerald-900">پیوستن با کد دعوت دوستتان</h3>
+                    <input type="text" id="join-code-input" placeholder="کد ۶ رقمی کلاس (مثلاً AB3XYZ)" maxlength="6"
+                           class="w-full px-3 py-2 text-xs text-center uppercase tracking-widest font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500">
+                    <button id="btn-join-class" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition">
+                        ورود به عنوان شاگرد
+                    </button>
+                </div>
+            </div>
 
-            // ارسال initData معتبر به بک‌اند برای احراز هویت و ذخیره در دیتابیس
-            try {
-                greetingEl.textContent = "در حال اعتبارسنجی نشست کاربری با سرور...";
-                
-                const response = await fetch("/api/auth/eitaa", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ init_data: initData })
-                });
+            <!-- پیام‌های سیستم -->
+            <div id="status-message" class="hidden text-xs p-3 rounded-xl"></div>
 
-                if (response.ok) {
-                    const user = await response.json();
-                    const fullName = `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username || "دانش‌آموز عزیز";
-                    const roleBadge = user.is_teacher ? "👨‍🏫 استاد" : "🎓 دانش‌آموز";
+            <!-- لیست کلاس‌ها -->
+            <div class="space-y-2">
+                <h3 id="list-title" class="text-xs font-bold text-slate-700">کلاس‌های تدریس شما (استاد):</h3>
+                <ul id="classrooms-list" class="space-y-2.5 text-xs">
+                    <!-- کلاس‌ها به صورت دینامیک اضافه می‌شوند -->
+                </ul>
+            </div>
 
-                    greetingEl.className = "mt-6 p-4 bg-emerald-50 text-emerald-900 rounded-xl text-sm border border-emerald-200";
-                    greetingEl.innerHTML = `
-                        <div class="font-bold text-base">سلام، ${fullName}!</div>
-                        <div class="text-xs text-emerald-700 mt-1">خوش آمدید به کلاسیتا (${roleBadge})</div>
-                    `;
-                } else {
-                    greetingEl.className = "mt-6 p-4 bg-rose-50 text-rose-900 rounded-xl text-sm border border-rose-200";
-                    greetingEl.textContent = "خطا در تأیید هویت نشست ایتا. لطفاً دوباره برنامه را باز کنید.";
-                }
-            } catch (err) {
-                console.error("Auth request failed:", err);
-                greetingEl.className = "mt-6 p-4 bg-rose-50 text-rose-900 rounded-xl text-sm border border-rose-200";
-                greetingEl.textContent = "خطا در برقراری ارتباط با سرور کلاسیتا.";
-            }
-        });
-    </script>
+        </div>
+
+        <!-- مدال مشاهده لیست شاگردان -->
+        <div id="students-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 hidden z-50">
+            <div class="bg-white rounded-2xl max-w-xs w-full p-5 space-y-4 shadow-xl border border-slate-200">
+                <div class="flex items-center justify-between border-b pb-2">
+                    <h4 class="font-bold text-xs text-slate-800" id="modal-class-title">دانش‌آموزان کلاس</h4>
+                    <button id="btn-close-modal" class="text-slate-400 hover:text-slate-600 font-bold text-sm">&times;</button>
+                </div>
+                <ul id="modal-students-list" class="space-y-1.5 max-h-48 overflow-y-auto text-xs">
+                    <li class="text-slate-400 text-center py-2">در حال بارگذاری...</li>
+                </ul>
+            </div>
+        </div>
+
+    </main>
+
+    <script type="module" src="/static/classrooms.js"></script>
 </body>
 </html>
