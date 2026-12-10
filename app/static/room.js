@@ -12,6 +12,7 @@ if (!savedUser || !classId) {
 }
 
 const currentUser = JSON.parse(savedUser);
+const userDisplayName = currentUser.display_name || currentUser.full_name || currentUser.first_name || currentUser.username || `کاربر ${currentUser.id}`;
 
 // مقداردهی اولیه به هدر
 document.getElementById("class-title-header").textContent = classTitle;
@@ -23,9 +24,7 @@ let isAudioActive = false;
 let isVideoActive = false;
 let canBroadcast = (userRole === 'teacher');
 
-// نگهداری اتصالات WebRTC: { target_user_id: RTCPeerConnection }
 const peerConnections = {};
-// ذخیره کاندیداهای معلق پیش از برقراری ریموت دیسکریپشن
 const pendingIceCandidates = {};
 
 const rtcConfiguration = {
@@ -57,7 +56,7 @@ function updateMediaControlsVisibility() {
 
 // ==================== مدیریت وب‌سوکت ====================
 const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-const wsUrl = `${protocol}//${window.location.host}/ws/class/${classId}?user_id=${currentUser.id}&name=${encodeURIComponent(currentUser.display_name)}&role=${userRole}`;
+const wsUrl = `${protocol}//${window.location.host}/ws/class/${classId}?user_id=${currentUser.id}&name=${encodeURIComponent(userDisplayName)}&role=${userRole}`;
 
 let socket = null;
 
@@ -66,6 +65,8 @@ function connectWebSocket() {
 
     socket.onopen = () => {
         addSystemMessage("ارتباط زنده با کلاس برقرار شد.");
+        // به محض برقراری اتصال وب‌سوکت، حضور اولیه ثبت می‌شود
+        sendHeartbeat();
     };
 
     socket.onmessage = async (event) => {
@@ -113,9 +114,8 @@ function connectWebSocket() {
     };
 }
 
-// ==================== رویکرد WebRTC و کنترل سخت‌افزار ====================
+// ==================== کنترل رسانه و WebRTC ====================
 
-// روشن کردن دقیق سخت‌افزار (تنها در صورت نیاز برای خاموش شدن واقعی چراغ وب‌کم)
 async function enableAudioHardware() {
     try {
         const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -128,7 +128,7 @@ async function enableAudioHardware() {
             localStream.addTrack(newAudioTrack);
         }
         isAudioActive = true;
-        attachStreamToVideo(localStream, currentUser.id, userRole, currentUser.display_name, true);
+        attachStreamToVideo(localStream, currentUser.id, userRole, userDisplayName, true);
         await renegotiateAllPeers();
     } catch (err) {
         console.error("خطای دسترسی به میکروفون:", err);
@@ -162,7 +162,7 @@ async function enableVideoHardware() {
             localStream.addTrack(newVideoTrack);
         }
         isVideoActive = true;
-        attachStreamToVideo(localStream, currentUser.id, userRole, currentUser.display_name, true);
+        attachStreamToVideo(localStream, currentUser.id, userRole, userDisplayName, true);
         await renegotiateAllPeers();
     } catch (err) {
         console.error("خطای دسترسی به دوربین:", err);
@@ -174,13 +174,12 @@ async function enableVideoHardware() {
 function disableVideoHardware() {
     if (localStream) {
         localStream.getVideoTracks().forEach(t => {
-            t.stop(); // آزادسازی سخت‌افزار تا چراغ دوربین خاموش شود
+            t.stop();
             localStream.removeTrack(t);
         });
     }
     isVideoActive = false;
 
-    // پاک کردن تصویر سیاه از صفحه خود کاربر
     if (userRole === 'teacher') {
         const video = document.getElementById("teacher-video");
         const placeholder = document.getElementById("teacher-placeholder");
@@ -299,14 +298,12 @@ async function renegotiateAllPeers() {
                 }
             });
 
-            // حذف ترک‌هایی که متوقف شده‌اند
             senders.forEach(sender => {
                 if (sender.track && !localStream.getTracks().some(t => t.id === sender.track.id)) {
                     pc.removeTrack(sender);
                 }
             });
         } else {
-            // حذف همه ترک‌ها
             senders.forEach(sender => pc.removeTrack(sender));
         }
 
@@ -423,7 +420,6 @@ function handleStreamStopped(uid) {
     }
     delete pendingIceCandidates[uid];
 
-    // اگر کاربر بسته شده شاگرد بود
     const studentBox = document.getElementById("student-stream-box");
     const studentVid = document.getElementById("student-video");
     const studentPh = document.getElementById("student-placeholder");
@@ -437,7 +433,6 @@ function handleStreamStopped(uid) {
         if (studentBox) studentBox.classList.add("hidden");
     }
 
-    // اگر کاربر بسته شده استاد بود
     if (userRole !== 'teacher' && uid !== currentUser.id) {
         const teacherVid = document.getElementById("teacher-video");
         const teacherPh = document.getElementById("teacher-placeholder");
@@ -461,7 +456,6 @@ function updateButtonStates() {
     camText.textContent = isVideoActive ? "دوربین روشن" : "دوربین خاموش";
 }
 
-// رویداد خاموش/روشن واقعی میکروفون
 btnMic.addEventListener("click", async () => {
     if (!canBroadcast) return;
     if (isAudioActive) {
@@ -472,7 +466,6 @@ btnMic.addEventListener("click", async () => {
     updateButtonStates();
 });
 
-// رویداد خاموش/روشن واقعی دوربین (خاموش شدن کامل چراغ وب‌کم)
 btnCam.addEventListener("click", async () => {
     if (!canBroadcast) return;
     if (isVideoActive) {
@@ -602,7 +595,7 @@ window.revokeBroadcast = function(targetUserId) {
     }
 };
 
-// ==================== پایش حضور و غیاب هوشمند و زمان مفید ====================
+// ==================== پایش حضور و غیاب هوشمند ====================
 let isWindowFocused = document.hasFocus();
 window.addEventListener("focus", () => { isWindowFocused = true; });
 window.addEventListener("blur", () => { isWindowFocused = false; });
@@ -610,14 +603,27 @@ document.addEventListener("visibilitychange", () => {
     isWindowFocused = !document.hidden;
 });
 
-// ارسال مستمر پایش وضعیت شاگرد به سرور هر ۵ ثانیه
-setInterval(() => {
-    if (!currentUser || !currentUser.id) return;
-    const heartbeatUrl = `/api/attendance/heartbeat?classroom_id=${classId}&user_id=${currentUser.id}&user_name=${encodeURIComponent(currentUser.display_name)}&role=${userRole}&is_focused=${isWindowFocused}`;
+function sendHeartbeat() {
+    if (!currentUser || !currentUser.id || !classId) return;
+    const heartbeatUrl = `/api/attendance/heartbeat?classroom_id=${classId}&user_id=${currentUser.id}&is_focused=${isWindowFocused}`;
     fetch(heartbeatUrl, { method: "POST" }).catch(() => {});
-}, 5000);
+}
 
-// دکمه گزارش حضور و غیاب (ویژه استاد)
+// ارسال بلافاصله در لود صفحه برای ثبت آنی ورود
+sendHeartbeat();
+
+// تکرار منظم هر ۵ ثانیه
+setInterval(sendHeartbeat, 5000);
+
+// ثبت رویداد خروج در هنگام بستن پنجره
+window.addEventListener("beforeunload", () => {
+    if (currentUser && currentUser.id && classId) {
+        const leaveUrl = `/api/attendance/leave?classroom_id=${classId}&user_id=${currentUser.id}`;
+        navigator.sendBeacon(leaveUrl);
+    }
+});
+
+// کنترل مودال گزارش حضور و غیاب (ویژه استاد)
 const btnAttendanceReport = document.getElementById("btn-attendance-report");
 const attendanceModal = document.getElementById("attendance-modal");
 const btnCloseModal = document.getElementById("btn-close-attendance-modal");
@@ -640,26 +646,37 @@ btnModalDone.addEventListener("click", () => attendanceModal.classList.add("hidd
 async function loadAttendanceReport() {
     try {
         const res = await fetch(`/api/attendance/report/${classId}`);
-        const data = await res.json();
+        const result = await res.json();
         attendanceTableBody.innerHTML = "";
 
-        if (data.length === 0) {
-            attendanceTableBody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-400">هنوز اطلاعات حضوری ثبت نشده است.</td></tr>`;
+        const students = result.students || [];
+
+        if (students.length === 0) {
+            attendanceTableBody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-400">هنوز دانش‌آموزی وارد کلاس نشده است.</td></tr>`;
             return;
         }
 
-        data.forEach(item => {
+        students.forEach(item => {
             const tr = document.createElement("tr");
+            const badgeClass = item.is_officially_present 
+                ? 'bg-emerald-100 text-emerald-800' 
+                : 'bg-rose-100 text-rose-800';
+
             tr.innerHTML = `
-                <td class="py-2.5 pr-2 font-bold text-slate-800">${item.user_name}</td>
+                <td class="py-2.5 pr-2 font-bold text-slate-800">${item.name}</td>
                 <td class="py-2.5 text-center">
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${item.is_online ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}">
-                        ${item.is_online ? 'حاضر در کلاس' : 'خارج شده'}
+                        ${item.is_online ? 'آنلاین' : 'آفلاین'}
                     </span>
                 </td>
-                <td class="py-2.5 text-emerald-600 font-bold">${item.useful_duration_minutes} دقیقه</td>
-                <td class="py-2.5 text-rose-500 font-bold">${item.idle_duration_minutes} دقیقه</td>
-                <td class="py-2.5 text-center font-bold text-slate-700">${item.focus_ratio}%</td>
+                <td class="py-2.5 text-emerald-600 font-bold">${item.active_formatted}</td>
+                <td class="py-2.5 text-rose-500 font-bold">${item.idle_formatted}</td>
+                <td class="py-2.5 text-center font-bold text-slate-700">${item.class_presence_pct}%</td>
+                <td class="py-2.5 text-center">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeClass}">
+                        ${item.official_status}
+                    </span>
+                </td>
             `;
             attendanceTableBody.appendChild(tr);
         });
@@ -667,6 +684,11 @@ async function loadAttendanceReport() {
         console.error("خطا در دریافت گزارش حضور و غیاب:", err);
     }
 }
+
+// دکمه خروجی PDF گزارش حضور و غیاب
+window.downloadAttendancePdfReport = function() {
+    window.open(`/api/attendance/report/${classId}/pdf`, '_blank');
+};
 
 // رفع محدودیت اتوپلی صدا در مرورگر با اولین کلیک
 document.addEventListener("click", () => {

@@ -127,18 +127,18 @@
 
     <!-- مودال پایش هوشمند زمان مفید و غیرمفید -->
     <div id="attendance-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
-        <div class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
+        <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
             <div class="p-4 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
                 <div class="flex items-center gap-3">
                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
                     <div>
-                        <h3 class="font-bold text-sm">پایش هوشمند و تفکیک حضور شاگردان</h3>
-                        <p class="text-[11px] text-slate-300">محاسبه خودکار زمان مفید (تب فعال) در برابر زمان غیرمفید (خروج از تب)</p>
+                        <h3 class="font-bold text-sm">پایش هوشمند و حضور و غیاب شاگردان</h3>
+                        <p class="text-[11px] text-slate-300">محاسبه تجمیعی زمان مفید (تب فعال) و ارزیابی شرط حضور (بیش از ۵۰٪ زمان کل کلاس)</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-2">
                     <span class="text-[10px] bg-white/10 text-emerald-300 px-2.5 py-1 rounded-full font-mono">
-                        بروزرسانی زنده (هر ۵ ثانیه)
+                        بروزرسانی داده‌ها
                     </span>
                     <button id="btn-close-attendance-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
                 </div>
@@ -149,11 +149,12 @@
                     <table class="w-full text-right text-xs">
                         <thead>
                             <tr class="text-slate-400 border-b border-slate-200 pb-3 font-semibold">
-                                <th class="pb-3 pr-2">دانش‌آموز</th>
-                                <th class="pb-3 text-center">وضعیت</th>
+                                <th class="pb-3 pr-2">نام دانش‌آموز</th>
+                                <th class="pb-3 text-center">وضعیت اتصال</th>
                                 <th class="pb-3 text-emerald-600 font-bold">زمان مفید (در کلاس)</th>
                                 <th class="pb-3 text-rose-500 font-bold">زمان غیرمفید (خارج از تب)</th>
-                                <th class="pb-3 text-center">شاخص تمرکز</th>
+                                <th class="pb-3 text-center">درصد مشارکت</th>
+                                <th class="pb-3 text-center">وضعیت نهایی حضور</th>
                             </tr>
                         </thead>
                         <tbody id="attendance-table-body" class="divide-y divide-slate-100"></tbody>
@@ -162,7 +163,12 @@
             </div>
 
             <div class="p-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span>سیستم هر ۵ ثانیه فوکوس مرورگر دانش‌آموز را پایش می‌کند.</span>
+                <button onclick="downloadAttendancePdfReport()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>دریافت فایل PDF گزارش</span>
+                </button>
                 <button id="btn-modal-done" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer">
                     بستن پنجره
                 </button>

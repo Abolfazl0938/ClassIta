@@ -2,83 +2,9 @@
 from datetime import datetime
 import json
 from typing import Dict, List, Optional, Set
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 router = APIRouter(prefix="", tags=["Live Classroom"])
-
-
-class AttendanceTracker:
-
-    def __init__(self):
-        # ساختار: { classroom_id: { user_id: { "name": str, "role": str, "useful_seconds": int, "idle_seconds": int, "is_online": bool, "last_seen": datetime } } }
-        self.attendance_data: Dict[int, Dict[int, dict]] = {}
-
-    def record_heartbeat(
-        self,
-        classroom_id: int,
-        user_id: int,
-        user_name: str,
-        role: str,
-        is_focused: bool,
-    ):
-        if classroom_id not in self.attendance_data:
-            self.attendance_data[classroom_id] = {}
-
-        room_att = self.attendance_data[classroom_id]
-        if user_id not in room_att:
-            room_att[user_id] = {
-                "name": user_name,
-                "role": role,
-                "useful_seconds": 0,
-                "idle_seconds": 0,
-                "is_online": True,
-                "last_seen": datetime.now(),
-            }
-
-        user_stat = room_att[user_id]
-        user_stat["is_online"] = True
-        user_stat["last_seen"] = datetime.now()
-
-        # هر درخواست هارت‌بیت هر ۵ ثانیه یک‌بار فرستاده می‌شود
-        if is_focused:
-            user_stat["useful_seconds"] += 5
-        else:
-            user_stat["idle_seconds"] += 5
-
-    def set_user_offline(self, classroom_id: int, user_id: int):
-        if (
-            classroom_id in self.attendance_data
-            and user_id in self.attendance_data[classroom_id]
-        ):
-            self.attendance_data[classroom_id][user_id]["is_online"] = False
-
-    def get_report(self, classroom_id: int) -> List[dict]:
-        if classroom_id not in self.attendance_data:
-            return []
-
-        report = []
-        for uid, stat in self.attendance_data[classroom_id].items():
-            useful_min = round(stat["useful_seconds"] / 60, 1)
-            idle_min = round(stat["idle_seconds"] / 60, 1)
-            total_sec = stat["useful_seconds"] + stat["idle_seconds"]
-
-            if total_sec > 0:
-                focus_ratio = round((stat["useful_seconds"] / total_sec) * 100)
-            else:
-                focus_ratio = 100
-
-            report.append(
-                {
-                    "user_id": uid,
-                    "user_name": stat["name"],
-                    "role": stat["role"],
-                    "is_online": stat["is_online"],
-                    "useful_duration_minutes": useful_min,
-                    "idle_duration_minutes": idle_min,
-                    "focus_ratio": focus_ratio,
-                }
-            )
-        return report
 
 
 class ConnectionManager:
@@ -122,7 +48,7 @@ class ConnectionManager:
 
         can_broadcast = self.is_user_allowed_to_broadcast(classroom_id, user_id, role)
 
-        # ارسال وضعیت اولیه به شخص متصل‌شده
+        # ارسال وضعیت اولیه به کاربر متصل‌شده
         await websocket.send_text(
             json.dumps(
                 {
@@ -134,7 +60,7 @@ class ConnectionManager:
             )
         )
 
-        # اطلاع‌رسانی به کل کلاس
+        # اطلاع‌رسانی ورود به سایر اعضای کلاس
         await self.broadcast(
             classroom_id,
             {
@@ -221,7 +147,6 @@ class ConnectionManager:
 
 
 manager = ConnectionManager()
-tracker = AttendanceTracker()
 
 
 # ==================== وب‌سوکت کلاس ====================
@@ -257,14 +182,13 @@ async def websocket_classroom_endpoint(
                     classroom_id,
                     {
                         "type": "alert",
-                        "message": f"✋ {name} دست خود را برای صحبت بلند کرد.",
+                        "message": f"✋ {name} دست خود را برای اجازه بلند کرد.",
                     },
                 )
             elif msg_type == "grant_broadcast" and role == "teacher":
                 target_user_id = int(data.get("target_user_id"))
                 manager.set_broadcast_permission(classroom_id, target_user_id, True)
 
-                # اطلاع به شخص شاگرد
                 await manager.send_personal(
                     classroom_id,
                     target_user_id,
@@ -273,7 +197,6 @@ async def websocket_classroom_endpoint(
                         "message": "استاد اجازه پخش صوت و تصویر را به شما داد.",
                     },
                 )
-                # بروزرسانی لیست همه کاربران
                 await manager.broadcast(
                     classroom_id,
                     {
@@ -286,7 +209,6 @@ async def websocket_classroom_endpoint(
                 target_user_id = int(data.get("target_user_id"))
                 manager.set_broadcast_permission(classroom_id, target_user_id, False)
 
-                # اطلاع به شخص شاگرد برای قطع فوری دوربین و میکروفون
                 await manager.send_personal(
                     classroom_id,
                     target_user_id,
@@ -295,7 +217,6 @@ async def websocket_classroom_endpoint(
                         "message": "اجازه پخش صوت و تصویر شما لغو شد.",
                     },
                 )
-                # قطع استریم شاگرد در کل کلاس
                 await manager.broadcast(
                     classroom_id,
                     {
@@ -303,7 +224,6 @@ async def websocket_classroom_endpoint(
                         "user_id": target_user_id,
                     },
                 )
-                # بروزرسانی لیست حاضرین
                 await manager.broadcast(
                     classroom_id,
                     {
@@ -313,7 +233,6 @@ async def websocket_classroom_endpoint(
                     },
                 )
             elif msg_type == "stop_broadcast_self":
-                # خود کاربر استریم خودش را متوقف کرد
                 await manager.broadcast(
                     classroom_id,
                     {
@@ -322,7 +241,6 @@ async def websocket_classroom_endpoint(
                     },
                     exclude_ws=websocket,
                 )
-            # رله سیگنالینگ WebRTC با کمترین تأخیر
             elif msg_type in ["webrtc_offer", "webrtc_answer", "webrtc_ice"]:
                 if (
                     role != "teacher"
@@ -349,7 +267,6 @@ async def websocket_classroom_endpoint(
     except WebSocketDisconnect:
         left_user = manager.disconnect(classroom_id, websocket)
         if left_user:
-            tracker.set_user_offline(classroom_id, left_user["user_id"])
             await manager.broadcast(
                 classroom_id,
                 {
@@ -365,21 +282,3 @@ async def websocket_classroom_endpoint(
                     "user_id": left_user["user_id"],
                 },
             )
-
-
-# ==================== اندپوینت‌های پایش حضور و غیاب هوشمند ====================
-@router.post("/api/attendance/heartbeat")
-async def attendance_heartbeat(
-    classroom_id: int = Query(...),
-    user_id: int = Query(...),
-    user_name: str = Query("دانش‌آموز"),
-    role: str = Query("student"),
-    is_focused: bool = Query(True),
-):
-    tracker.record_heartbeat(classroom_id, user_id, user_name, role, is_focused)
-    return {"status": "ok"}
-
-
-@router.get("/api/attendance/report/{classroom_id}")
-async def attendance_report(classroom_id: int):
-    return tracker.get_report(classroom_id)
