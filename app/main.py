@@ -21,6 +21,9 @@ app.include_router(auth_router)
 app.include_router(classrooms_router)
 app.include_router(live_router)
 app.include_router(attendance.router)
+from app.routers.assessments import router as assessments_router
+
+app.include_router(assessments_router)
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))

@@ -1,0 +1,1403 @@
+﻿<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ط§طھط§ظ‚ ط²ظ†ط¯ظ‡ ع©ظ„ط§ط³ | ع©ظ„ط§ط³غŒطھط§</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- ع©طھط§ط¨ط®ط§ظ†ظ‡ ط§ط³طھط§ظ†ط¯ط§ط±ط¯ jsPDF ط¬ظ‡طھ ط³ط§ط®طھ ظپظˆط±غŒ ظپط§غŒظ„ PDF ط§ط³ظ„ط§غŒط¯ظ‡ط§ ط¯ط± ظپط±ط§ظ†طھâ€Œط§ظ†ط¯ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Vazirmatn', sans-serif; touch-action: manipulation; }
+        .touch-none { touch-action: none; }
+    </style>
+</head>
+<body class="bg-slate-100 h-screen flex flex-col overflow-hidden select-none">
+
+    <!-- ظ†ظˆط§ط± ط¨ط§ظ„ط§غŒ ع©ظ„ط§ط³ -->
+    <header class="bg-white border-b border-slate-200 px-3 sm:px-4 py-2 flex items-center justify-between shadow-xs z-20">
+        <div class="flex items-center gap-2 sm:gap-3">
+            <a href="/" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
+                <svg class="w-5 h-5 transform rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+                </svg>
+            </a>
+            <div>
+                <h1 id="class-title-header" class="text-xs sm:text-sm font-black text-slate-800 line-clamp-1">ط¯ط± ط­ط§ظ„ ط§طھطµط§ظ„...</h1>
+                <p id="class-role-badge" class="text-[10px] text-blue-600 font-semibold"></p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2">
+            <!-- طھط¨ ط¬ط§ط¨ظ‡â€Œط¬ط§غŒغŒ ط¨غŒظ† ط§ط³طھط±غŒظ… ظˆ طھط®طھظ‡ -->
+            <div class="flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 text-xs font-bold">
+                <button id="view-tab-stream" class="px-2.5 py-1 rounded-lg bg-white text-blue-600 shadow-xs transition cursor-pointer">
+                    ًں“¹ ظˆغŒط¯غŒظˆ
+                </button>
+                <button id="view-tab-board" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-800 transition cursor-pointer flex items-center gap-1">
+                    ًں–چï¸ڈ طھط®طھظ‡
+                </button>
+            </div>
+
+            <!-- ط¯ع©ظ…ظ‡ ط¨ط§ط² ع©ط±ط¯ظ† ظ„غŒط³طھ ط­ط§ط¶ط±غŒظ† ظˆ ظ…ط¯غŒط±غŒطھ ط¯ط³طھط±ط³غŒ (ط¯ط± طھظ…ط§ظ… ط§ط¨ط¹ط§ط¯) -->
+            <button id="btn-open-users-modal" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border border-slate-200 cursor-pointer">
+                <span>ًں‘¥</span>
+                <span class="hidden sm:inline">ط­ط§ط¶ط±غŒظ†</span>
+                <span id="header-users-count" class="px-1.5 py-0.2 bg-blue-100 text-blue-700 rounded-full text-[10px]">1</span>
+            </button>
+
+            <!-- ع©ظ†طھط±ظ„â€Œظ‡ط§غŒ ظ…غŒع©ط±ظˆظپظˆظ† ظˆ ط¯ظˆط±ط¨غŒظ† -->
+            <button id="btn-toggle-mic" class="hidden items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer">
+                <span id="mic-icon">ًںژ™ï¸ڈ</span>
+                <span id="mic-text" class="hidden sm:inline">ظ…غŒع©ط±ظˆظپظˆظ†</span>
+            </button>
+            <button id="btn-toggle-cam" class="hidden items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer">
+                <span id="cam-icon">ًں“¹</span>
+                <span id="cam-text" class="hidden sm:inline">ط¯ظˆط±ط¨غŒظ†</span>
+            </button>
+
+            <!-- ط¯ع©ظ…ظ‡ ع¯ط²ط§ط±ط´ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨ ط§ط³طھط§ط¯ -->
+            <button id="btn-attendance-report" class="hidden items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold border border-indigo-200 transition cursor-pointer">
+                <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
+                </svg>
+                <span class="hidden md:inline">ع¯ط²ط§ط±ط´ ط؛غŒط¨طھ</span>
+            </button>
+
+            <button id="btn-raise-hand" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer">
+                <span>âœ‹</span>
+                <span class="hidden sm:inline">ط§ط¬ط§ط²ظ‡</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ط¨ط¯ظ†ظ‡ ط§طµظ„غŒ -->
+    <div class="flex-1 flex overflow-hidden">
+        
+        <!-- ط³طھظˆظ† ط³ط§غŒط¯ط¨ط§ط± ط­ط§ط¶ط±غŒظ† (ط¨ط±ط§غŒ طµظپط­ط§طھ ط¹ط±غŒط¶) -->
+        <aside class="w-72 bg-white border-l border-slate-200 hidden md:flex flex-col">
+            <div class="p-3 border-b border-slate-100 font-bold text-xs text-slate-700 flex justify-between items-center bg-slate-50">
+                <span class="flex items-center gap-1.5">
+                    <span>ًں‘¥ ط­ط§ط¶ط±غŒظ† ط¯ط± ع©ظ„ط§ط³</span>
+                    <span id="online-count-badge" class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px]">غ± ط¢ظ†ظ„ط§غŒظ†</span>
+                </span>
+                <span class="text-[10px] text-slate-400">ظ…ط¯غŒط±غŒطھ ط¯ط³طھط±ط³غŒ</span>
+            </div>
+            <ul id="online-users-list" class="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs">
+                <!-- ظ„غŒط³طھ ط§ط¹ط¶ط§ -->
+            </ul>
+        </aside>
+
+        <!-- ظ¾ظ†ظ„ ط§طµظ„غŒ (ط§ط³طھط±غŒظ… غŒط§ طھط®طھظ‡) ظˆ ع†طھ -->
+        <main class="flex-1 flex flex-col bg-slate-50 overflow-hidden relative">
+            
+            <!-- ع©ط§ط¯ط± ط§ط³طھط±غŒظ… ظˆ ظˆغŒط¯غŒظˆ -->
+            <div id="media-stage" class="bg-slate-900 border-b border-slate-800 p-2 sm:p-3 flex flex-col md:flex-row gap-2 sm:gap-3 items-center justify-center min-h-[190px] max-h-[340px] transition-all">
+                
+                <div class="relative flex-1 w-full h-full min-h-[160px] bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner">
+                    <video id="teacher-video" autoplay playsinline class="w-full h-full object-contain"></video>
+                    <div id="teacher-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-2">
+                        <div class="w-12 h-12 rounded-full bg-slate-800/80 flex items-center justify-center text-lg text-slate-300">ًں‘¨â€چًںڈ«</div>
+                        <span class="text-xs">طھطµظˆغŒط± ظˆ طµط¯ط§غŒ ط§ط³طھط§ط¯ ظ‡ظ†ظˆط² ط´ط±ظˆط¹ ظ†ط´ط¯ظ‡ ط§ط³طھ</span>
+                    </div>
+                    <div class="absolute bottom-2 right-2 px-2 py-0.5 bg-black/60 backdrop-blur-md rounded-lg text-[10px] text-white flex items-center gap-1 font-mono">
+                        <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                        <span id="teacher-video-label">ط§ط³طھط§ط¯ ع©ظ„ط§ط³</span>
+                    </div>
+                </div>
+
+                <div id="student-stream-box" class="relative w-full md:w-64 h-[160px] bg-slate-950 rounded-2xl overflow-hidden hidden flex items-center justify-center border border-indigo-900/50 shadow-inner">
+                    <video id="student-video" autoplay playsinline class="w-full h-full object-contain"></video>
+                    <div id="student-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-1">
+                        <div class="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center text-sm">ًںژ“</div>
+                        <span class="text-[11px]">ط¯ط± ط­ط§ظ„ ط§طھطµط§ظ„ ط´ط§ع¯ط±ط¯...</span>
+                    </div>
+                    <div class="absolute bottom-2 right-2 px-2 py-0.5 bg-black/60 backdrop-blur-md rounded-lg text-[10px] text-white flex items-center gap-1 font-mono">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        <span id="student-video-label">ظ¾ط§ط³ط®â€Œط¯ظ‡ظ†ط¯ظ‡</span>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- طھط®طھظ‡ طھط¹ط§ظ…ظ„غŒ (Whiteboard) ط¨ط§ ظ‚ط§ط¨ظ„غŒطھ ع†ظ†ط¯ ط§ط³ظ„ط§غŒط¯غŒ ظˆ ط¯ط§ظ†ظ„ظˆط¯ PDF -->
+            <div id="board-container" class="hidden flex-1 flex-col bg-slate-200 overflow-hidden relative">
+                
+                <!-- ظ†ظˆط§ط± ط§ط¨ط²ط§ط± طھط®طھظ‡ -->
+                <div class="bg-white border-b border-slate-200 px-2 sm:px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto shadow-xs z-10">
+                    
+                    <div class="flex items-center gap-1.5 sm:gap-2">
+                        <!-- ظˆط¶ط¹غŒطھ ظ…ط¬ظˆط² -->
+                        <span id="board-permission-indicator" class="text-[10px] sm:text-[11px] px-2 py-1 rounded-lg font-bold bg-slate-100 text-slate-600 whitespace-nowrap">
+                            ظپظ‚ط· ظ…ط´ط§ظ‡ط¯ظ‡
+                        </span>
+
+                        <!-- ع©ظ†طھط±ظ„ ط§ط³ظ„ط§غŒط¯ظ‡ط§ ظˆ طµظپط­ط§طھ طھط®طھظ‡ -->
+                        <div class="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+                            <button id="btn-prev-slide" class="p-1 px-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-2xs cursor-pointer">â—€</button>
+                            <span id="slide-number-display" class="text-xs font-black text-slate-700 px-2">طµظپط­ظ‡ غ± ط§ط² غ±</span>
+                            <button id="btn-next-slide" class="p-1 px-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-2xs cursor-pointer">â–¶</button>
+                            <button id="btn-add-slide" class="hidden px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition cursor-pointer">
+                                â‍• طµظپط­ظ‡ ط¬ط¯غŒط¯
+                            </button>
+                        </div>
+
+                        <!-- ط§ط¨ط²ط§ط±ظ‡ط§غŒ ظ†ظ‚ط§ط´غŒ (ط¨ط±ط§غŒ ط§ظپط±ط§ط¯ ظ…ط¬ط§ط²) -->
+                        <div id="board-tools-panel" class="hidden items-center gap-1.5">
+                            <div class="h-4 w-px bg-slate-200 mx-0.5"></div>
+                            <button data-color="#0f172a" class="color-btn w-6 h-6 rounded-full bg-slate-900 ring-2 ring-offset-1 ring-blue-500 cursor-pointer"></button>
+                            <button data-color="#dc2626" class="color-btn w-6 h-6 rounded-full bg-rose-600 hover:scale-110 transition cursor-pointer"></button>
+                            <button data-color="#2563eb" class="color-btn w-6 h-6 rounded-full bg-blue-600 hover:scale-110 transition cursor-pointer"></button>
+                            <button data-color="#16a34a" class="color-btn w-6 h-6 rounded-full bg-emerald-600 hover:scale-110 transition cursor-pointer"></button>
+
+                            <!-- ظ¾ط§ع©â€Œع©ظ† -->
+                            <button id="btn-tool-eraser" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer">
+                                <span>ًں§¹</span>
+                                <span class="hidden sm:inline">ظ¾ط§ع©â€Œع©ظ†</span>
+                            </button>
+
+                            <!-- ط¶ط®ط§ظ…طھ ط®ط· -->
+                            <select id="board-stroke-width" class="bg-slate-100 border border-slate-200 text-[11px] font-bold rounded-lg px-1.5 py-1 outline-none text-slate-700 cursor-pointer">
+                                <option value="2">ظ†ط§ط²ع©</option>
+                                <option value="4" selected>ظ…طھظˆط³ط·</option>
+                                <option value="8">ط¶ط®غŒظ…</option>
+                            </select>
+
+                            <!-- ظ¾ط§ع© ع©ط±ط¯ظ† ط§غŒظ† طµظپط­ظ‡ -->
+                            <button id="btn-board-clear" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-bold border border-rose-200 transition cursor-pointer whitespace-nowrap">
+                                ظ¾ط§ع©ط³ط§ط²غŒ طµظپط­ظ‡
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ط¨ط®ط´ ط¯ط§ظ†ظ„ظˆط¯ طھطµظˆغŒط± ظˆ ظ¾غŒâ€Œط¯غŒâ€Œط§ظپ -->
+                    <div class="flex items-center gap-1.5">
+                        <button id="btn-download-board-png" title="ط¯ط§ظ†ظ„ظˆط¯ طھطµظˆغŒط± ظ‡ظ…غŒظ† طµظپط­ظ‡" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold border border-slate-200 transition flex items-center gap-1 cursor-pointer whitespace-nowrap">
+                            <span>ًں–¼ï¸ڈ</span>
+                            <span class="hidden sm:inline">طھطµظˆغŒط± طµظپط­ظ‡</span>
+                        </button>
+                        <button id="btn-download-board-pdf" title="ط¯ط§ظ†ظ„ظˆط¯ ع©ظ„غŒظ‡ ط§ط³ظ„ط§غŒط¯ظ‡ط§ ط¯ط± غŒع© ظ¾غŒâ€Œط¯غŒâ€Œط§ظپ" class="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                            </svg>
+                            <span>ط¯ط±غŒط§ظپطھ PDF ع©ظ„ طھط®طھظ‡</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ط¨ظˆظ… طھط®طھظ‡ ظ‡ظˆط´ظ…ظ†ط¯ -->
+                <div class="flex-1 relative w-full h-full bg-white overflow-hidden">
+                    <canvas id="whiteboard" class="w-full h-full block touch-none cursor-crosshair"></canvas>
+                </div>
+            </div>
+            
+            <!-- ظ¾غŒط§ظ…â€Œظ‡ط§ ظˆ ط§ط¹ظ„ط§ظ†â€Œظ‡ط§ -->
+            <div id="messages-container" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2 sm:space-y-3">
+                <div class="text-center text-xs text-slate-400 py-1">
+                    ط¨ظ‡ ط§طھط§ظ‚ ع©ظ„ط§ط³ ط®ظˆط´ ط¢ظ…ط¯غŒط¯. ظ¾غŒط§ظ…â€Œظ‡ط§طŒ طھط®طھظ‡ ظˆ ط§ط³طھط±غŒظ… طµظˆطھغŒ-طھطµظˆغŒط±غŒ ط¨ط¯ظˆظ† طھط£ط®غŒط± ط¯ط± ط¬ط±غŒط§ظ† ط§ط³طھ.
+                </div>
+            </div>
+
+            <!-- ظ†ظˆط§ط± ط§ط±ط³ط§ظ„ ع†طھ -->
+            <footer class="p-2 sm:p-3 bg-white border-t border-slate-200 z-10">
+                <form id="chat-form" class="flex items-center gap-2">
+                    <input type="text" id="chat-input" placeholder="ظ¾غŒط§ظ… ط®ظˆط¯ ط±ط§ ط¨ظ†ظˆغŒط³غŒط¯..." 
+                           class="flex-1 px-3 sm:px-4 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button type="submit" class="px-3.5 sm:px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
+                        ط§ط±ط³ط§ظ„
+                    </button>
+                </form>
+            </footer>
+
+        </main>
+    </div>
+
+    <!-- ظ…ظˆط¯ط§ظ„ ظ„غŒط³طھ ط­ط§ط¶ط±غŒظ† ظˆ ظ…ط¯غŒط±غŒطھ ط¯ط³طھط±ط³غŒ (ط¯ط± ظ…ظˆط¨ط§غŒظ„ ظˆ ط¯ط³ع©طھط§ظ¾ ط¨ط§ ع©ظ„غŒع© ط¨ط§ط² ظ…غŒâ€Œط´ظˆط¯) -->
+    <div id="users-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] border border-slate-100">
+            <div class="p-4 bg-slate-900 text-white flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <h3 class="font-bold text-sm">ظ„غŒط³طھ ط­ط§ط¶ط±غŒظ† ظˆ ظ…ط¯غŒط±غŒطھ ط¯ط³طھط±ط³غŒ</h3>
+                </div>
+                <button id="btn-close-users-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
+            </div>
+            <div class="p-3 bg-slate-50 border-b border-slate-200 text-xs text-slate-500 flex justify-between items-center">
+                <span>ط§ظپط±ط§ط¯ ط¢ظ†ظ„ط§غŒظ† ط¯ط± ط¬ظ„ط³ظ‡</span>
+                <span id="modal-users-count" class="font-bold text-blue-600">غ± ظ†ظپط±</span>
+            </div>
+            <div class="p-3 overflow-y-auto flex-1">
+                <ul id="modal-users-list" class="space-y-2 text-xs">
+                    <!-- ط§ط¹ط¶ط§ ظ‡ظ…ط±ط§ظ‡ ط¯ع©ظ…ظ‡â€Œظ‡ط§غŒ ع©ظ†طھط±ظ„ طھط®طھظ‡ ظˆ طµظˆطھ -->
+                </ul>
+            </div>
+            <div class="p-3 bg-slate-50 border-t border-slate-100 flex justify-end">
+                <button id="btn-close-users-modal-bottom" class="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs transition cursor-pointer">
+                    ط¨ط³طھظ†
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ظ…ظˆط¯ط§ظ„ ظ¾ط§غŒط´ ظ‡ظˆط´ظ…ظ†ط¯ ط²ظ…ط§ظ† ظ…ظپغŒط¯ ظˆ ط؛غŒط±ظ…ظپغŒط¯ -->
+    <div id="attendance-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
+        <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
+            <div class="p-4 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <div>
+                        <h3 class="font-bold text-sm">ظ¾ط§غŒط´ ظ‡ظˆط´ظ…ظ†ط¯ ظˆ ط­ط¶ظˆط± ظˆ ط؛غŒط§ط¨ ط´ط§ع¯ط±ط¯ط§ظ†</h3>
+                        <p class="text-[11px] text-slate-300">ظ…ط­ط§ط³ط¨ظ‡ طھط¬ظ…غŒط¹غŒ ط²ظ…ط§ظ† ظ…ظپغŒط¯ (طھط¨ ظپط¹ط§ظ„) ظˆ ط§ط±ط²غŒط§ط¨غŒ ط´ط±ط· ط­ط¶ظˆط±</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btn-close-attendance-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
+                </div>
+            </div>
+
+            <div class="p-5 overflow-y-auto">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-right text-xs">
+                        <thead>
+                            <tr class="text-slate-400 border-b border-slate-200 pb-3 font-semibold">
+                                <th class="pb-3 pr-2">ظ†ط§ظ… ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²</th>
+                                <th class="pb-3 text-center">ظˆط¶ط¹غŒطھ ط§طھطµط§ظ„</th>
+                                <th class="pb-3 text-emerald-600 font-bold">ط²ظ…ط§ظ† ظ…ظپغŒط¯</th>
+                                <th class="pb-3 text-rose-500 font-bold">ط²ظ…ط§ظ† ط؛غŒط±ظ…ظپغŒط¯</th>
+                                <th class="pb-3 text-center">ط¯ط±طµط¯ ط­ط¶ظˆط±</th>
+                                <th class="pb-3 text-center">ظˆط¶ط¹غŒطھ ظ†ظ‡ط§غŒغŒ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendance-table-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="p-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <button onclick="downloadAttendancePdfReport()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span>ط¯ط±غŒط§ظپطھ PDF ع¯ط²ط§ط±ط´ ط­ط¶ظˆط±</span>
+                </button>
+                <button id="btn-modal-done" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer">
+                    ط¨ط³طھظ†
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/room.js"></script>
+</body>
+</html>
+// app/static/room.js
+
+const urlParams = new URLSearchParams(window.location.search);
+const classId = urlParams.get('id');
+const classTitle = urlParams.get('title') || 'کلاس آنلاین';
+const userRole = urlParams.get('role') || 'student';
+
+const savedUser = localStorage.getItem("classita_user");
+if (!savedUser || !classId) {
+    alert("اطلاعات ورود یا کلاس نامعتبر است.");
+    window.location.href = "/";
+}
+
+const currentUser = JSON.parse(savedUser);
+const userDisplayName = currentUser.display_name || currentUser.full_name || currentUser.first_name || currentUser.username || `کاربر ${currentUser.id}`;
+
+// مقداردهی اولیه به هدر
+document.getElementById("class-title-header").textContent = classTitle;
+document.getElementById("class-role-badge").textContent = userRole === 'teacher' ? 'نقش شما: استاد کلاس' : 'نقش شما: شاگرد';
+
+// ==================== متغیرهای WebRTC و رسانه ====================
+let localStream = null;
+let isAudioActive = false;
+let isVideoActive = false;
+let canBroadcast = (userRole === 'teacher');
+let canDrawOnBoard = (userRole === 'teacher');
+
+const peerConnections = {};
+const pendingIceCandidates = {};
+
+const rtcConfiguration = {
+    iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+    ]
+};
+
+const btnMic = document.getElementById("btn-toggle-mic");
+const btnCam = document.getElementById("btn-toggle-cam");
+const micText = document.getElementById("mic-text");
+const camText = document.getElementById("cam-text");
+
+function updateMediaControlsVisibility() {
+    if (canBroadcast) {
+        btnMic.classList.remove("hidden");
+        btnMic.classList.add("inline-flex");
+        btnCam.classList.remove("hidden");
+        btnCam.classList.add("inline-flex");
+    } else {
+        btnMic.classList.add("hidden");
+        btnMic.classList.remove("inline-flex");
+        btnCam.classList.add("hidden");
+        btnCam.classList.remove("inline-flex");
+        stopLocalStreamCompletely();
+    }
+}
+
+// ==================== سوئیچ نمای استریم / تخته ====================
+const tabStream = document.getElementById("view-tab-stream");
+const tabBoard = document.getElementById("view-tab-board");
+const mediaStage = document.getElementById("media-stage");
+const boardContainer = document.getElementById("board-container");
+const messagesContainer = document.getElementById("messages-container");
+
+tabStream.addEventListener("click", () => {
+    tabStream.className = "px-2.5 py-1 rounded-lg bg-white text-blue-600 shadow-xs transition cursor-pointer";
+    tabBoard.className = "px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-800 transition cursor-pointer flex items-center gap-1";
+    mediaStage.classList.remove("hidden");
+    boardContainer.classList.add("hidden");
+    messagesContainer.classList.remove("hidden");
+});
+
+tabBoard.addEventListener("click", () => {
+    tabBoard.className = "px-2.5 py-1 rounded-lg bg-white text-blue-600 shadow-xs transition cursor-pointer flex items-center gap-1";
+    tabStream.className = "px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-800 transition cursor-pointer";
+    mediaStage.classList.add("hidden");
+    boardContainer.classList.remove("hidden");
+    boardContainer.classList.add("flex");
+    messagesContainer.classList.add("hidden");
+    resizeCanvas();
+    redrawCurrentSlide();
+});
+
+// ==================== مدیریت چند اسلایدی تخته و نقاشی ====================
+const canvas = document.getElementById("whiteboard");
+const ctx = canvas.getContext("2d");
+const boardIndicator = document.getElementById("board-permission-indicator");
+const boardToolsPanel = document.getElementById("board-tools-panel");
+const strokeWidthSelect = document.getElementById("board-stroke-width");
+const btnEraser = document.getElementById("btn-tool-eraser");
+const btnClearBoard = document.getElementById("btn-board-clear");
+const btnDownloadBoardPng = document.getElementById("btn-download-board-png");
+const btnDownloadBoardPdf = document.getElementById("btn-download-board-pdf");
+const colorButtons = document.querySelectorAll(".color-btn");
+
+const btnPrevSlide = document.getElementById("btn-prev-slide");
+const btnNextSlide = document.getElementById("btn-next-slide");
+const btnAddSlide = document.getElementById("btn-add-slide");
+const slideNumberDisplay = document.getElementById("slide-number-display");
+
+let currentSlideIndex = 0;
+// ساختار: { 0: [strokes], 1: [strokes] }
+let slidesData = { 0: [] };
+
+let isDrawing = false;
+let currentColor = "#0f172a";
+let currentWidth = 4;
+let isEraserMode = false;
+let currentStroke = null;
+
+if (userRole === "teacher") {
+    btnAddSlide.classList.remove("hidden");
+}
+
+function updateSlideNavUI() {
+    const totalSlides = Object.keys(slidesData).length;
+    slideNumberDisplay.textContent = `صفحه ${currentSlideIndex + 1} از ${totalSlides}`;
+}
+
+function updateBoardPermissionUI() {
+    if (canDrawOnBoard) {
+        boardIndicator.textContent = "مجوز نوشتن فعال است ✍️";
+        boardIndicator.className = "text-[10px] sm:text-[11px] px-2 py-1 rounded-lg font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap";
+        boardToolsPanel.classList.remove("hidden");
+        boardToolsPanel.classList.add("flex");
+        canvas.style.cursor = "crosshair";
+    } else {
+        boardIndicator.textContent = "فقط مشاهده";
+        boardIndicator.className = "text-[10px] sm:text-[11px] px-2 py-1 rounded-lg font-bold bg-slate-100 text-slate-600 whitespace-nowrap";
+        boardToolsPanel.classList.add("hidden");
+        boardToolsPanel.classList.remove("flex");
+        canvas.style.cursor = "not-allowed";
+    }
+}
+
+function resizeCanvas() {
+    if (!canvas.parentElement) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+        canvas.width = rect.width;
+        canvas.height = rect.height;
+    }
+}
+window.addEventListener("resize", () => {
+    resizeCanvas();
+    redrawCurrentSlide();
+});
+
+function drawSegment(x1, y1, x2, y2, color, width, isEraser) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x1 * canvas.width, y1 * canvas.height);
+    ctx.lineTo(x2 * canvas.width, y2 * canvas.height);
+    ctx.strokeStyle = isEraser ? "#ffffff" : color;
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+}
+
+function redrawCurrentSlide() {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const strokes = slidesData[currentSlideIndex] || [];
+    strokes.forEach(stroke => {
+        if (!stroke.points || stroke.points.length < 2) return;
+        for (let i = 1; i < stroke.points.length; i++) {
+            drawSegment(
+                stroke.points[i - 1].x,
+                stroke.points[i - 1].y,
+                stroke.points[i].x,
+                stroke.points[i].y,
+                stroke.color,
+                stroke.width,
+                stroke.isEraser
+            );
+        }
+    });
+    updateSlideNavUI();
+}
+
+function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return {
+        x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+        y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+    };
+}
+
+function startDrawing(e) {
+    if (!canDrawOnBoard) return;
+    isDrawing = true;
+    const pos = getPos(e);
+    currentStroke = {
+        color: currentColor,
+        width: currentWidth,
+        isEraser: isEraserMode,
+        points: [pos]
+    };
+    if (e.cancelable && e.touches) e.preventDefault();
+}
+
+function drawMove(e) {
+    if (!isDrawing || !canDrawOnBoard || !currentStroke) return;
+    const pos = getPos(e);
+    const lastPos = currentStroke.points[currentStroke.points.length - 1];
+
+    currentStroke.points.push(pos);
+    drawSegment(lastPos.x, lastPos.y, pos.x, pos.y, currentStroke.color, currentStroke.width, currentStroke.isEraser);
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({
+            type: "board_draw",
+            slide_index: currentSlideIndex,
+            stroke: {
+                color: currentStroke.color,
+                width: currentStroke.width,
+                isEraser: currentStroke.isEraser,
+                points: [lastPos, pos]
+            }
+        }));
+    }
+
+    if (e.cancelable && e.touches) e.preventDefault();
+}
+
+function stopDrawing() {
+    if (!isDrawing) return;
+    isDrawing = false;
+    if (currentStroke && currentStroke.points.length > 1) {
+        if (!slidesData[currentSlideIndex]) slidesData[currentSlideIndex] = [];
+        slidesData[currentSlideIndex].push(currentStroke);
+    }
+    currentStroke = null;
+}
+
+canvas.addEventListener("mousedown", startDrawing);
+canvas.addEventListener("mousemove", drawMove);
+canvas.addEventListener("mouseup", stopDrawing);
+canvas.addEventListener("mouseleave", stopDrawing);
+
+canvas.addEventListener("touchstart", startDrawing, { passive: false });
+canvas.addEventListener("touchmove", drawMove, { passive: false });
+canvas.addEventListener("touchend", stopDrawing);
+
+colorButtons.forEach(btn => {
+    btn.addEventListener("click", () => {
+        isEraserMode = false;
+        btnEraser.className = "px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer";
+        currentColor = btn.getAttribute("data-color");
+        colorButtons.forEach(b => b.classList.remove("ring-2", "ring-offset-1", "ring-blue-500"));
+        btn.classList.add("ring-2", "ring-offset-1", "ring-blue-500");
+    });
+});
+
+btnEraser.addEventListener("click", () => {
+    isEraserMode = !isEraserMode;
+    if (isEraserMode) {
+        btnEraser.className = "px-2 py-1 bg-rose-500 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer";
+        colorButtons.forEach(b => b.classList.remove("ring-2", "ring-offset-1", "ring-blue-500"));
+    } else {
+        btnEraser.className = "px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer";
+        colorButtons[0].classList.add("ring-2", "ring-offset-1", "ring-blue-500");
+        currentColor = colorButtons[0].getAttribute("data-color");
+    }
+});
+
+strokeWidthSelect.addEventListener("change", (e) => {
+    currentWidth = parseInt(e.target.value) || 4;
+});
+
+btnClearBoard.addEventListener("click", () => {
+    if (!canDrawOnBoard) return;
+    if (confirm("آیا از پاک‌کردن محتوای این صفحه برای همه مطمئن هستید؟")) {
+        slidesData[currentSlideIndex] = [];
+        redrawCurrentSlide();
+        if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({
+                type: "board_clear",
+                slide_index: currentSlideIndex
+            }));
+        }
+    }
+});
+
+// سوئیچ اسلایدها توسط استاد
+btnPrevSlide.addEventListener("click", () => {
+    if (currentSlideIndex > 0) {
+        currentSlideIndex--;
+        redrawCurrentSlide();
+        if (userRole === "teacher" && socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "board_change_slide", slide_index: currentSlideIndex }));
+        }
+    }
+});
+
+btnNextSlide.addEventListener("click", () => {
+    const total = Object.keys(slidesData).length;
+    if (currentSlideIndex < total - 1) {
+        currentSlideIndex++;
+        redrawCurrentSlide();
+        if (userRole === "teacher" && socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "board_change_slide", slide_index: currentSlideIndex }));
+        }
+    }
+});
+
+btnAddSlide.addEventListener("click", () => {
+    if (userRole !== "teacher") return;
+    const total = Object.keys(slidesData).length;
+    slidesData[total] = [];
+    currentSlideIndex = total;
+    redrawCurrentSlide();
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "board_change_slide", slide_index: currentSlideIndex }));
+    }
+});
+
+// دانلود تک صفحه PNG
+btnDownloadBoardPng.addEventListener("click", () => {
+    const link = document.createElement("a");
+    link.download = `whiteboard-slide-${currentSlideIndex + 1}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+});
+
+// دانلود یکجای تمام اسلایدها در فایل PDF
+btnDownloadBoardPdf.addEventListener("click", () => {
+    try {
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF('landscape', 'px', [canvas.width || 1200, canvas.height || 700]);
+
+        // ایجاد کانواس موقت در پس‌زمینه برای رندر تمیز هر صفحه
+        const offCanvas = document.createElement("canvas");
+        offCanvas.width = canvas.width || 1200;
+        offCanvas.height = canvas.height || 700;
+        const offCtx = offCanvas.getContext("2d");
+
+        const slideKeys = Object.keys(slidesData).map(k => parseInt(k)).sort((a, b) => a - b);
+
+        slideKeys.forEach((key, index) => {
+            if (index > 0) {
+                pdf.addPage([offCanvas.width, offCanvas.height], 'landscape');
+            }
+
+            // رسم پس‌زمینه سفید
+            offCtx.fillStyle = "#ffffff";
+            offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+
+            const strokes = slidesData[key] || [];
+            strokes.forEach(stroke => {
+                if (!stroke.points || stroke.points.length < 2) return;
+                for (let i = 1; i < stroke.points.length; i++) {
+                    offCtx.save();
+                    offCtx.beginPath();
+                    offCtx.moveTo(stroke.points[i - 1].x * offCanvas.width, stroke.points[i - 1].y * offCanvas.height);
+                    offCtx.lineTo(stroke.points[i].x * offCanvas.width, stroke.points[i].y * offCanvas.height);
+                    offCtx.strokeStyle = stroke.isEraser ? "#ffffff" : stroke.color;
+                    offCtx.lineWidth = stroke.width;
+                    offCtx.lineCap = "round";
+                    offCtx.lineJoin = "round";
+                    offCtx.stroke();
+                    offCtx.restore();
+                }
+            });
+
+            // افزودن شماره صفحه پایین اسلاید در PDF
+            offCtx.fillStyle = "#64748b";
+            offCtx.font = "14px Vazirmatn, sans-serif";
+            offCtx.fillText(`کلاسیتا - صفحه ${index + 1} از ${slideKeys.length}`, 20, offCanvas.height - 20);
+
+            const imgData = offCanvas.toDataURL("image/jpeg", 0.95);
+            pdf.addImage(imgData, 'JPEG', 0, 0, offCanvas.width, offCanvas.height);
+        });
+
+        pdf.save(`Whiteboard-${classTitle.replace(/\s+/g, '_')}-${Date.now()}.pdf`);
+    } catch (e) {
+        console.error("خطا در ایجاد PDF:", e);
+        alert("خطا در ذخیره PDF تخته رخ داد.");
+    }
+});
+
+// ==================== مدیریت وب‌سوکت ====================
+const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+const wsUrl = `${protocol}//${window.location.host}/ws/class/${classId}?user_id=${currentUser.id}&name=${encodeURIComponent(userDisplayName)}&role=${userRole}`;
+
+let socket = null;
+
+function connectWebSocket() {
+    socket = new WebSocket(wsUrl);
+
+    socket.onopen = () => {
+        addSystemMessage("ارتباط زنده با کلاس برقرار شد.");
+        sendHeartbeat();
+    };
+
+    socket.onmessage = async (event) => {
+        const data = JSON.parse(event.data);
+
+        if (data.type === "init_state") {
+            canBroadcast = (userRole === "teacher") || data.can_broadcast;
+            canDrawOnBoard = (userRole === "teacher") || data.can_draw;
+            updateMediaControlsVisibility();
+            updateBoardPermissionUI();
+
+            if (data.board_state) {
+                currentSlideIndex = data.board_state.current_slide || 0;
+                if (data.board_state.slides) {
+                    slidesData = data.board_state.slides;
+                }
+                resizeCanvas();
+                redrawCurrentSlide();
+            }
+
+            if (data.online_users) {
+                updateOnlineUsers(data.online_users);
+            }
+        } else if (data.type === "chat") {
+            addChatMessage(data);
+        } else if (data.type === "system") {
+            addSystemMessage(data.message);
+            if (data.online_users) {
+                updateOnlineUsers(data.online_users);
+            }
+        } else if (data.type === "alert") {
+            addAlertMessage(data.message);
+        } else if (data.type === "permission_granted") {
+            canBroadcast = true;
+            updateMediaControlsVisibility();
+            addAlertMessage("🎙️ استاد اجازه صحبت و پخش تصویر را به شما داد.");
+            await autoStartBroadcast();
+        } else if (data.type === "permission_revoked") {
+            canBroadcast = false;
+            updateMediaControlsVisibility();
+            stopLocalStreamCompletely();
+            addAlertMessage("🔒 اجازه صحبت شما توسط استاد لغو شد.");
+        } else if (data.type === "board_permission_granted") {
+            canDrawOnBoard = true;
+            updateBoardPermissionUI();
+            addAlertMessage("🖍️ استاد به شما مجوز نوشتن روی تخته را داد.");
+        } else if (data.type === "board_permission_revoked") {
+            canDrawOnBoard = false;
+            updateBoardPermissionUI();
+            addAlertMessage("🔒 مجوز نوشتن شما روی تخته لغو شد.");
+        } else if (data.type === "board_slide_changed") {
+            currentSlideIndex = data.slide_index;
+            if (!slidesData[currentSlideIndex]) slidesData[currentSlideIndex] = [];
+            resizeCanvas();
+            redrawCurrentSlide();
+        } else if (data.type === "board_draw") {
+            const slideIdx = data.slide_index || 0;
+            if (!slidesData[slideIdx]) slidesData[slideIdx] = [];
+            slidesData[slideIdx].push(data.stroke);
+
+            if (slideIdx === currentSlideIndex && data.stroke && data.stroke.points && data.stroke.points.length >= 2) {
+                const pts = data.stroke.points;
+                drawSegment(
+                    pts[0].x, pts[0].y,
+                    pts[1].x, pts[1].y,
+                    data.stroke.color,
+                    data.stroke.width,
+                    data.stroke.isEraser
+                );
+            }
+        } else if (data.type === "board_clear") {
+            const slideIdx = data.slide_index || 0;
+            slidesData[slideIdx] = [];
+            if (slideIdx === currentSlideIndex) {
+                redrawCurrentSlide();
+                addSystemMessage(`🧹 صفحه ${slideIdx + 1} تخته پاکسازی شد.`);
+            }
+        } else if (data.type === "webrtc_offer") {
+            await handleWebRtcOffer(data);
+        } else if (data.type === "webrtc_answer") {
+            await handleWebRtcAnswer(data);
+        } else if (data.type === "webrtc_ice") {
+            await handleWebRtcCandidate(data);
+        } else if (data.type === "stream_stopped") {
+            handleStreamStopped(data.user_id);
+        }
+    };
+
+    socket.onclose = () => {
+        addSystemMessage("ارتباط با کلاس قطع شد. در حال تلاش برای اتصال مجدد...");
+        setTimeout(connectWebSocket, 3000);
+    };
+}
+
+// ==================== کنترل WebRTC و استریم ====================
+
+async function enableAudioHardware() {
+    try {
+        const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const newAudioTrack = audioStream.getAudioTracks()[0];
+        
+        if (!localStream) {
+            localStream = new MediaStream([newAudioTrack]);
+        } else {
+            localStream.getAudioTracks().forEach(t => { t.stop(); localStream.removeTrack(t); });
+            localStream.addTrack(newAudioTrack);
+        }
+        isAudioActive = true;
+        attachStreamToVideo(localStream, currentUser.id, userRole, userDisplayName, true);
+        await renegotiateAllPeers();
+    } catch (err) {
+        console.error("خطای دسترسی به میکروفون:", err);
+        addAlertMessage("امکان دسترسی به میکروفون وجود ندارد.");
+        isAudioActive = false;
+    }
+}
+
+function disableAudioHardware() {
+    if (localStream) {
+        localStream.getAudioTracks().forEach(t => {
+            t.stop();
+            localStream.removeTrack(t);
+        });
+    }
+    isAudioActive = false;
+    renegotiateAllPeers();
+}
+
+async function enableVideoHardware() {
+    try {
+        const videoStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { max: 24 } }
+        });
+        const newVideoTrack = videoStream.getVideoTracks()[0];
+
+        if (!localStream) {
+            localStream = new MediaStream([newVideoTrack]);
+        } else {
+            localStream.getVideoTracks().forEach(t => { t.stop(); localStream.removeTrack(t); });
+            localStream.addTrack(newVideoTrack);
+        }
+        isVideoActive = true;
+        attachStreamToVideo(localStream, currentUser.id, userRole, userDisplayName, true);
+        await renegotiateAllPeers();
+    } catch (err) {
+        console.error("خطای دسترسی به دوربین:", err);
+        addAlertMessage("امکان دسترسی به دوربین وجود ندارد.");
+        isVideoActive = false;
+    }
+}
+
+function disableVideoHardware() {
+    if (localStream) {
+        localStream.getVideoTracks().forEach(t => {
+            t.stop();
+            localStream.removeTrack(t);
+        });
+    }
+    isVideoActive = false;
+
+    if (userRole === 'teacher') {
+        const video = document.getElementById("teacher-video");
+        const placeholder = document.getElementById("teacher-placeholder");
+        if (video) video.srcObject = localStream && localStream.getTracks().length > 0 ? localStream : null;
+        if (placeholder && !isVideoActive) placeholder.classList.remove("hidden");
+    } else {
+        const box = document.getElementById("student-stream-box");
+        const video = document.getElementById("student-video");
+        const placeholder = document.getElementById("student-placeholder");
+        if (video) video.srcObject = localStream && localStream.getTracks().length > 0 ? localStream : null;
+        if (!isVideoActive && !isAudioActive) {
+            if (box) box.classList.add("hidden");
+            if (placeholder) placeholder.classList.remove("hidden");
+        }
+    }
+
+    renegotiateAllPeers();
+
+    if (socket && socket.readyState === WebSocket.OPEN && !isAudioActive && !isVideoActive) {
+        socket.send(JSON.stringify({ type: "stop_broadcast_self" }));
+    }
+}
+
+async function autoStartBroadcast() {
+    await enableAudioHardware();
+    updateButtonStates();
+}
+
+function stopLocalStreamCompletely() {
+    if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+    }
+    isAudioActive = false;
+    isVideoActive = false;
+    updateButtonStates();
+    handleStreamStopped(currentUser.id);
+}
+
+function getOrCreatePeerConnection(targetUserId, targetRole, targetName) {
+    if (peerConnections[targetUserId]) {
+        return peerConnections[targetUserId];
+    }
+
+    const pc = new RTCPeerConnection(rtcConfiguration);
+    peerConnections[targetUserId] = pc;
+    pendingIceCandidates[targetUserId] = [];
+
+    if (localStream && canBroadcast) {
+        localStream.getTracks().forEach(track => {
+            pc.addTrack(track, localStream);
+        });
+    }
+
+    pc.onicecandidate = (event) => {
+        if (event.candidate && socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({
+                type: "webrtc_ice",
+                target_id: targetUserId,
+                data: event.candidate
+            }));
+        }
+    };
+
+    pc.ontrack = (event) => {
+        if (event.streams && event.streams[0]) {
+            attachStreamToVideo(event.streams[0], targetUserId, targetRole, targetName, false);
+        }
+    };
+
+    pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+            handleStreamStopped(targetUserId);
+        }
+    };
+
+    return pc;
+}
+
+async function startBroadcastToPeer(targetUserId, targetRole, targetName) {
+    if (!canBroadcast) return;
+    const pc = getOrCreatePeerConnection(targetUserId, targetRole, targetName);
+
+    if (localStream) {
+        const senders = pc.getSenders();
+        localStream.getTracks().forEach(track => {
+            const alreadyAdded = senders.some(s => s.track && s.track.id === track.id);
+            if (!alreadyAdded) {
+                pc.addTrack(track, localStream);
+            }
+        });
+    }
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+
+    socket.send(JSON.stringify({
+        type: "webrtc_offer",
+        target_id: targetUserId,
+        data: offer
+    }));
+}
+
+async function renegotiateAllPeers() {
+    for (const targetId in peerConnections) {
+        const pc = peerConnections[targetId];
+        const senders = pc.getSenders();
+
+        if (localStream && canBroadcast) {
+            localStream.getTracks().forEach(track => {
+                const sender = senders.find(s => s.track && s.track.kind === track.kind);
+                if (sender) {
+                    sender.replaceTrack(track);
+                } else {
+                    pc.addTrack(track, localStream);
+                }
+            });
+
+            senders.forEach(sender => {
+                if (sender.track && !localStream.getTracks().some(t => t.id === sender.track.id)) {
+                    pc.removeTrack(sender);
+                }
+            });
+        } else {
+            senders.forEach(sender => pc.removeTrack(sender));
+        }
+
+        try {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            socket.send(JSON.stringify({
+                type: "webrtc_offer",
+                target_id: parseInt(targetId),
+                data: offer
+            }));
+        } catch (e) {
+            console.error("خطا در مذاکره وب‌آرتی‌سی:", e);
+        }
+    }
+}
+
+async function handleWebRtcOffer(msg) {
+    const senderId = msg.sender_id;
+    const pc = getOrCreatePeerConnection(senderId, msg.role, msg.sender_name);
+
+    if (localStream && canBroadcast) {
+        const senders = pc.getSenders();
+        localStream.getTracks().forEach(track => {
+            const alreadyAdded = senders.some(s => s.track && s.track.id === track.id);
+            if (!alreadyAdded) {
+                pc.addTrack(track, localStream);
+            }
+        });
+    }
+
+    await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+
+    if (pendingIceCandidates[senderId] && pendingIceCandidates[senderId].length > 0) {
+        for (const candidate of pendingIceCandidates[senderId]) {
+            await pc.addIceCandidate(candidate);
+        }
+        pendingIceCandidates[senderId] = [];
+    }
+
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    socket.send(JSON.stringify({
+        type: "webrtc_answer",
+        target_id: senderId,
+        data: answer
+    }));
+}
+
+async function handleWebRtcAnswer(msg) {
+    const pc = peerConnections[msg.sender_id];
+    if (pc) {
+        await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+        if (pendingIceCandidates[msg.sender_id] && pendingIceCandidates[msg.sender_id].length > 0) {
+            for (const candidate of pendingIceCandidates[msg.sender_id]) {
+                await pc.addIceCandidate(candidate);
+            }
+            pendingIceCandidates[msg.sender_id] = [];
+        }
+    }
+}
+
+async function handleWebRtcCandidate(msg) {
+    const pc = peerConnections[msg.sender_id];
+    if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+        try {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.data));
+        } catch (e) {
+            console.error("خطا در افزودن کاندیدای ICE:", e);
+        }
+    } else {
+        if (!pendingIceCandidates[msg.sender_id]) {
+            pendingIceCandidates[msg.sender_id] = [];
+        }
+        pendingIceCandidates[msg.sender_id].push(new RTCIceCandidate(msg.data));
+    }
+}
+
+function attachStreamToVideo(stream, uid, role, name, isLocal = false) {
+    if (role === 'teacher') {
+        const video = document.getElementById("teacher-video");
+        const placeholder = document.getElementById("teacher-placeholder");
+        const label = document.getElementById("teacher-video-label");
+
+        if (video) {
+            video.srcObject = stream;
+            video.muted = isLocal;
+            video.play().catch(() => {});
+        }
+        if (placeholder) placeholder.classList.add("hidden");
+        if (label) label.textContent = name || "استاد کلاس";
+    } else {
+        const box = document.getElementById("student-stream-box");
+        const video = document.getElementById("student-video");
+        const placeholder = document.getElementById("student-placeholder");
+        const label = document.getElementById("student-video-label");
+
+        if (box) box.classList.remove("hidden");
+        if (video) {
+            video.srcObject = stream;
+            video.muted = isLocal;
+            video.play().catch(() => {});
+        }
+        if (placeholder) placeholder.classList.add("hidden");
+        if (label) label.textContent = name || "پاسخ‌دهنده";
+    }
+}
+
+function handleStreamStopped(uid) {
+    if (peerConnections[uid]) {
+        peerConnections[uid].close();
+        delete peerConnections[uid];
+    }
+    delete pendingIceCandidates[uid];
+
+    const studentBox = document.getElementById("student-stream-box");
+    const studentVid = document.getElementById("student-video");
+    const studentPh = document.getElementById("student-placeholder");
+
+    if (uid !== currentUser.id || !canBroadcast) {
+        if (studentVid) {
+            studentVid.pause();
+            studentVid.srcObject = null;
+        }
+        if (studentPh) studentPh.classList.remove("hidden");
+        if (studentBox) studentBox.classList.add("hidden");
+    }
+
+    if (userRole !== 'teacher' && uid !== currentUser.id) {
+        const teacherVid = document.getElementById("teacher-video");
+        const teacherPh = document.getElementById("teacher-placeholder");
+        if (teacherVid) {
+            teacherVid.pause();
+            teacherVid.srcObject = null;
+        }
+        if (teacherPh) teacherPh.classList.remove("hidden");
+    }
+}
+
+function updateButtonStates() {
+    btnMic.className = isAudioActive
+        ? "inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+        : "inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer";
+    micText.textContent = isAudioActive ? "میکروفون روشن" : "میکروفون خاموش";
+
+    btnCam.className = isVideoActive
+        ? "inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+        : "inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer";
+    camText.textContent = isVideoActive ? "دوربین روشن" : "دوربین خاموش";
+}
+
+btnMic.addEventListener("click", async () => {
+    if (!canBroadcast) return;
+    if (isAudioActive) {
+        disableAudioHardware();
+    } else {
+        await enableAudioHardware();
+    }
+    updateButtonStates();
+});
+
+btnCam.addEventListener("click", async () => {
+    if (!canBroadcast) return;
+    if (isVideoActive) {
+        disableVideoHardware();
+    } else {
+        await enableVideoHardware();
+    }
+    updateButtonStates();
+});
+
+// ==================== مدیریت حاضرین و مودال ====================
+const headerUsersCount = document.getElementById("header-users-count");
+const onlineCountBadge = document.getElementById("online-count-badge");
+const onlineUsersList = document.getElementById("online-users-list");
+const modalUsersList = document.getElementById("modal-users-list");
+const modalUsersCount = document.getElementById("modal-users-count");
+const usersModal = document.getElementById("users-modal");
+const btnOpenUsersModal = document.getElementById("btn-open-users-modal");
+const btnCloseUsersModal = document.getElementById("btn-close-users-modal");
+const btnCloseUsersModalBottom = document.getElementById("btn-close-users-modal-bottom");
+
+btnOpenUsersModal.addEventListener("click", () => usersModal.classList.remove("hidden"));
+btnCloseUsersModal.addEventListener("click", () => usersModal.classList.add("hidden"));
+btnCloseUsersModalBottom.addEventListener("click", () => usersModal.classList.add("hidden"));
+
+function updateOnlineUsers(users) {
+    const countText = `${users.length} نفر`;
+    if (headerUsersCount) headerUsersCount.textContent = users.length;
+    if (onlineCountBadge) onlineCountBadge.textContent = countText;
+    if (modalUsersCount) modalUsersCount.textContent = countText;
+
+    const renderList = (container) => {
+        if (!container) return;
+        container.innerHTML = "";
+        users.forEach(u => {
+            const li = document.createElement("li");
+            li.className = "flex flex-col gap-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200 shadow-2xs";
+
+            let controls = "";
+            if (userRole === "teacher" && u.role !== "teacher") {
+                const micBtn = u.can_broadcast 
+                    ? `<button onclick="revokeBroadcast(${u.id})" class="text-[10px] px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-lg font-bold transition cursor-pointer">اجازه صوت و تصویر</button>`
+                    : `<button onclick="grantBroadcast(${u.id})" class="text-[10px] px-2 py-0.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg font-bold transition cursor-pointer">اجازه صوت و تصویر</button>`;
+
+                const boardBtn = u.can_draw
+                    ? `<button onclick="revokeBoard(${u.id})" class="text-[10px] px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg font-bold transition cursor-pointer">لغو تخته</button>`
+                    : `<button onclick="grantBoard(${u.id})" class="text-[10px] px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg font-bold transition cursor-pointer">اجازه تخته</button>`;
+
+                controls = `<div class="flex items-center gap-1">${micBtn}${boardBtn}</div>`;
+            } else if (u.role !== "teacher") {
+                const badges = [];
+                if (u.can_broadcast) badges.push(`<span class="text-[10px] text-blue-600 font-bold">صوت</span>`);
+                if (u.can_draw) badges.push(`<span class="text-[10px] text-emerald-600 font-bold">تخته</span>`);
+                controls = `<div class="flex items-center gap-1">${badges.join(' • ')}</div>`;
+            }
+
+            li.innerHTML = `
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full ${u.role === 'teacher' ? 'bg-blue-500' : 'bg-emerald-500'}"></span>
+                        <span class="font-bold text-slate-700">${u.name} ${u.id === currentUser.id ? '(شما)' : ''}</span>
+                    </div>
+                    ${controls}
+                </div>
+            `;
+            container.appendChild(li);
+        });
+    };
+
+    renderList(onlineUsersList);
+    renderList(modalUsersList);
+
+    users.forEach(u => {
+        if (canBroadcast && u.id !== currentUser.id && !peerConnections[u.id]) {
+            startBroadcastToPeer(u.id, u.role, u.name);
+        }
+    });
+}
+
+window.grantBroadcast = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "grant_broadcast", target_user_id: targetUserId }));
+    }
+};
+
+window.revokeBroadcast = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "revoke_broadcast", target_user_id: targetUserId }));
+    }
+};
+
+window.grantBoard = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "grant_board", target_user_id: targetUserId }));
+    }
+};
+
+window.revokeBoard = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "revoke_board", target_user_id: targetUserId }));
+    }
+};
+
+// ==================== مدیریت چت ====================
+const messagesContainerEl = document.getElementById("messages-container");
+const chatForm = document.getElementById("chat-form");
+const chatInput = document.getElementById("chat-input");
+const btnRaiseHand = document.getElementById("btn-raise-hand");
+
+chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = chatInput.value.trim();
+    if (!text || !socket || socket.readyState !== WebSocket.OPEN) return;
+
+    socket.send(JSON.stringify({
+        type: "chat",
+        message: text
+    }));
+    chatInput.value = "";
+});
+
+btnRaiseHand.addEventListener("click", () => {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "raise_hand" }));
+        addAlertMessage("✋ شما دست خود را برای اجازه بلند کردید.");
+    }
+});
+
+function addChatMessage(data) {
+    const isMe = data.sender_id === currentUser.id;
+    const msgDiv = document.createElement("div");
+    msgDiv.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'}`;
+
+    const bubble = document.createElement("div");
+    bubble.className = `max-w-[80%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-xs ${
+        isMe ? 'bg-blue-600 text-white rounded-br-xs' : 'bg-white text-slate-800 border border-slate-200 rounded-bl-xs'
+    }`;
+
+    bubble.innerHTML = `
+        <div class="flex items-center gap-1.5 mb-1 ${isMe ? 'text-blue-100' : 'text-slate-400'} text-[10px] font-bold">
+            <span>${data.sender_name}</span>
+            <span>•</span>
+            <span>${data.time}</span>
+        </div>
+        <div>${data.message}</div>
+    `;
+
+    msgDiv.appendChild(bubble);
+    messagesContainerEl.appendChild(msgDiv);
+    messagesContainerEl.scrollTop = messagesContainerEl.scrollHeight;
+}
+
+function addSystemMessage(text) {
+    const div = document.createElement("div");
+    div.className = "text-center text-[11px] text-slate-500 py-1";
+    div.textContent = text;
+    messagesContainerEl.appendChild(div);
+    messagesContainerEl.scrollTop = messagesContainerEl.scrollHeight;
+}
+
+function addAlertMessage(text) {
+    const div = document.createElement("div");
+    div.className = "p-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs text-center font-bold";
+    div.textContent = text;
+    messagesContainerEl.appendChild(div);
+    messagesContainerEl.scrollTop = messagesContainerEl.scrollHeight;
+}
+
+// ==================== پایش حضور و غیاب هوشمند ====================
+let isWindowFocused = document.hasFocus();
+window.addEventListener("focus", () => { isWindowFocused = true; });
+window.addEventListener("blur", () => { isWindowFocused = false; });
+document.addEventListener("visibilitychange", () => {
+    isWindowFocused = !document.hidden;
+});
+
+function sendHeartbeat() {
+    if (!currentUser || !currentUser.id || !classId) return;
+    const heartbeatUrl = `/api/attendance/heartbeat?classroom_id=${classId}&user_id=${currentUser.id}&is_focused=${isWindowFocused}`;
+    fetch(heartbeatUrl, { method: "POST" }).catch(() => {});
+}
+
+sendHeartbeat();
+setInterval(sendHeartbeat, 5000);
+
+window.addEventListener("beforeunload", () => {
+    if (currentUser && currentUser.id && classId) {
+        const leaveUrl = `/api/attendance/leave?classroom_id=${classId}&user_id=${currentUser.id}`;
+        navigator.sendBeacon(leaveUrl);
+    }
+});
+
+// کنترل مودال گزارش حضور و غیاب استاد
+const btnAttendanceReport = document.getElementById("btn-attendance-report");
+const attendanceModal = document.getElementById("attendance-modal");
+const btnCloseModal = document.getElementById("btn-close-attendance-modal");
+const btnModalDone = document.getElementById("btn-modal-done");
+const attendanceTableBody = document.getElementById("attendance-table-body");
+
+if (userRole === "teacher") {
+    btnAttendanceReport.classList.remove("hidden");
+    btnAttendanceReport.classList.add("flex");
+}
+
+btnAttendanceReport.addEventListener("click", async () => {
+    attendanceModal.classList.remove("hidden");
+    await loadAttendanceReport();
+});
+
+btnCloseModal.addEventListener("click", () => attendanceModal.classList.add("hidden"));
+btnModalDone.addEventListener("click", () => attendanceModal.classList.add("hidden"));
+
+async function loadAttendanceReport() {
+    try {
+        const res = await fetch(`/api/attendance/report/${classId}`);
+        const result = await res.json();
+        attendanceTableBody.innerHTML = "";
+
+        const students = result.students || [];
+
+        if (students.length === 0) {
+            attendanceTableBody.innerHTML = `<tr><td colspan="6" class="py-4 text-center text-slate-400">هنوز دانش‌آموزی وارد کلاس نشده است.</td></tr>`;
+            return;
+        }
+
+        students.forEach(item => {
+            const tr = document.createElement("tr");
+            const badgeClass = item.is_officially_present 
+                ? 'bg-emerald-100 text-emerald-800' 
+                : 'bg-rose-100 text-rose-800';
+
+            tr.innerHTML = `
+                <td class="py-2.5 pr-2 font-bold text-slate-800">${item.name}</td>
+                <td class="py-2.5 text-center">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${item.is_online ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}">
+                        ${item.is_online ? 'آنلاین' : 'آفلاین'}
+                    </span>
+                </td>
+                <td class="py-2.5 text-emerald-600 font-bold">${item.active_formatted}</td>
+                <td class="py-2.5 text-rose-500 font-bold">${item.idle_formatted}</td>
+                <td class="py-2.5 text-center font-bold text-slate-700">${item.class_presence_pct}%</td>
+                <td class="py-2.5 text-center">
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeClass}">
+                        ${item.official_status}
+                    </span>
+                </td>
+            `;
+            attendanceTableBody.appendChild(tr);
+        });
+    } catch (err) {
+        console.error("خطا در دریافت گزارش حضور و غیاب:", err);
+    }
+}
+
+window.downloadAttendancePdfReport = function() {
+    window.open(`/api/attendance/report/${classId}/pdf`, '_blank');
+};
+
+document.addEventListener("click", () => {
+    const tVid = document.getElementById("teacher-video");
+    const sVid = document.getElementById("student-video");
+    if (tVid && tVid.srcObject) tVid.play().catch(() => {});
+    if (sVid && sVid.srcObject) sVid.play().catch(() => {});
+}, { once: true });
+
+connectWebSocket();

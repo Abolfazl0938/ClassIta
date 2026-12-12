@@ -1108,3 +1108,366 @@ document.addEventListener("click", () => {
 }, { once: true });
 
 connectWebSocket();
+// ==========================================================
+// ماژول آزمون‌های هوشمند (Assessment Module)
+// ==========================================================
+document.addEventListener("DOMContentLoaded", () => {
+    const btnOpenAssessment = document.getElementById("btn-open-assessment");
+    const assessmentModal = document.getElementById("assessment-modal");
+    const btnCloseAssessmentModal = document.getElementById("btn-close-assessment-modal");
+    const assessmentModalBody = document.getElementById("assessment-modal-body");
+
+    let currentSubmissionId = null;
+    let examTimerInterval = null;
+    let focusLostCount = 0;
+
+    if (btnOpenAssessment) {
+        btnOpenAssessment.addEventListener("click", () => {
+            openAssessmentDashboard();
+        });
+    }
+
+    if (btnCloseAssessmentModal) {
+        btnCloseAssessmentModal.addEventListener("click", () => {
+            clearInterval(examTimerInterval);
+            assessmentModal.style.display = "none";
+        });
+    }
+
+    // ردیابی خروج از صفحه (ضد تقلب)
+    window.addEventListener("blur", () => {
+        if (currentSubmissionId) {
+            focusLostCount++;
+            console.warn("Focus lost count:", focusLostCount);
+        }
+    });
+
+    async function openAssessmentDashboard() {
+        assessmentModal.style.display = "flex";
+        const urlParams = new URLSearchParams(window.location.search);
+        const classroomId = urlParams.get("classroom_id") || 1;
+        const role = urlParams.get("role") || "student";
+        const savedUser = JSON.parse(localStorage.getItem("classita_user") || "{}");
+        const userId = savedUser.id || 1;
+
+        assessmentModalBody.innerHTML = `<div style="text-align:center; padding: 30px;"><i class="fas fa-spinner fa-spin fa-2x"></i><p>در حال بارگذاری آزمون‌ها...</p></div>`;
+
+        try {
+            const response = await fetch(`/api/assessments/classroom/${classroomId}`);
+            const assessments = await response.json();
+
+            let html = ``;
+            if (role === "teacher") {
+                html += `
+                    <div style="margin-bottom: 20px; background: #222b38; padding: 15px; border-radius: 8px;">
+                        <h4>ایجاد آزمون جدید</h4>
+                        <input type="text" id="new-asm-title" placeholder="عنوان آزمون" style="width:100%; padding:8px; margin-bottom:8px; background:#151a21; border:1px solid #333; color:#fff; border-radius:4px;">
+                        <textarea id="new-asm-desc" placeholder="توضیحات و راهنمایی آزمون" style="width:100%; padding:8px; margin-bottom:8px; background:#151a21; border:1px solid #333; color:#fff; border-radius:4px;"></textarea>
+                        <div style="display:flex; gap:10px; margin-bottom:8px;">
+                            <input type="number" id="new-asm-duration" placeholder="مدت زمان (دقیقه)" value="20" style="flex:1; padding:8px; background:#151a21; border:1px solid #333; color:#fff; border-radius:4px;">
+                            <label style="display:flex; align-items:center; gap:5px; color:#fff;"><input type="checkbox" id="new-asm-rand" checked> رندومایز سوالات</label>
+                        </div>
+                        <button id="btn-create-asm" class="room-btn primary" style="background:#4e73df; color:#fff; padding:8px 16px; border:none; border-radius:4px; cursor:pointer;">ثبت و افزودن سوالات نمونه</button>
+                    </div>
+                `;
+            }
+
+            html += `<h4>لیست آزمون‌های کلاس</h4><div style="display:flex; flex-direction:column; gap:10px;">`;
+            if (assessments.length === 0) {
+                html += `<p style="color: #aaa;">هنوز آزمونی برای این کلاس تعریف نشده است.</p>`;
+            } else {
+                assessments.forEach(asm => {
+                    html += `
+                        <div style="background: #1a222d; padding: 12px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <strong style="color: #fff; font-size: 16px;">${asm.title}</strong>
+                                <p style="margin: 4px 0 0 0; font-size: 12px; color: #aaa;">مدت: ${asm.duration_minutes} دقیقه | سوالات: ${asm.questions_count} | وضعیت: <span style="color:${asm.is_active ? '#1cc88a':'#e74a3b'}">${asm.is_active ? 'فعال':'غیرفعال'}</span></p>
+                            </div>
+                            <div style="display:flex; gap: 8px;">
+                    `;
+                    if (role === "teacher") {
+                        html += `
+                            <button onclick="toggleAsmStatus(${asm.id}, ${userId})" class="room-btn" style="background:${asm.is_active ? '#e74a3b':'#1cc88a'}; color:#fff; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">${asm.is_active ? 'غیرفعال‌سازی':'فعال‌سازی'}</button>
+                            <button onclick="viewTeacherSubmissions(${asm.id}, ${userId})" class="room-btn" style="background:#36b9cc; color:#fff; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">نتایج و تصحیح</button>
+                        `;
+                    } else if (asm.is_active) {
+                        html += `
+                            <button onclick="startStudentExam(${asm.id}, ${userId})" class="room-btn" style="background:#1cc88a; color:#fff; border:none; padding:6px 16px; border-radius:4px; cursor:pointer;">شرکت در آزمون</button>
+                        `;
+                    }
+                    html += `</div></div>`;
+                });
+            }
+            html += `</div>`;
+            assessmentModalBody.innerHTML = html;
+
+            const btnCreateAsm = document.getElementById("btn-create-asm");
+            if (btnCreateAsm) {
+                btnCreateAsm.addEventListener("click", () => createSampleAssessment(classroomId, userId));
+            }
+
+        } catch (err) {
+            console.error(err);
+            assessmentModalBody.innerHTML = `<p style="color: #e74a3b;">خطا در برقراری ارتباط با سرور آزمون.</p>`;
+        }
+    }
+
+    // توابع کمکی جهانی برای مدیریت دکمه‌های پویا
+    window.toggleAsmStatus = async function(assessmentId, teacherId) {
+        await fetch(`/api/assessments/${assessmentId}/toggle-status?teacher_id=${teacherId}`, { method: 'PATCH' });
+        openAssessmentDashboard();
+    };
+
+    window.createSampleAssessment = async function(classroomId, teacherId) {
+        const title = document.getElementById("new-asm-title").value || "آزمون کلاسی";
+        const description = document.getElementById("new-asm-desc").value || "لطفا به دقت پاسخ دهید.";
+        const duration_minutes = parseInt(document.getElementById("new-asm-duration").value) || 20;
+        const randomize_questions = document.getElementById("new-asm-rand").checked;
+
+        const payload = {
+            title,
+            description,
+            duration_minutes,
+            randomize_questions,
+            questions: [
+                { question_type: "true_false", text: "زبان پایتون یک زبان مفسری است؟", correct_answer: "true", points: 2, options: ["true", "false"] },
+                { question_type: "mcq", text: "کدام کلیدواژه برای تعریف تابع در پایتون استفاده می‌شود؟", correct_answer: "def", points: 3, options: ["function", "def", "fun", "define"] },
+                { question_type: "fill_blank", text: "خروجی عبارت `print(2 ** 3)` برابر با _____ است.", correct_answer: "8", points: 3 },
+                { question_type: "descriptive", text: "توضیح دهید دکوراتور (Decorator) در پایتون چیست و چه کاربردی دارد؟", points: 5 }
+            ]
+        };
+
+        const res = await fetch(`/api/assessments/classroom/${classroomId}?teacher_id=${teacherId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        if (res.ok) {
+            openAssessmentDashboard();
+        } else {
+            alert("خطا در ایجاد آزمون");
+        }
+    };
+
+    window.startStudentExam = async function(assessmentId, userId) {
+        assessmentModalBody.innerHTML = `<div style="text-align:center; padding: 30px;"><i class="fas fa-spinner fa-spin fa-2x"></i><p>در حال آماده‌سازی سوالات...</p></div>`;
+        try {
+            const res = await fetch(`/api/assessments/${assessmentId}/start?user_id=${userId}`, { method: 'POST' });
+            const data = await res.json();
+
+            if (data.already_submitted) {
+                assessmentModalBody.innerHTML = `<div style="text-align:center; padding:20px;"><h3>شما قبلاً در این آزمون شرکت کرده‌اید.</h3><p>نمره کسب شده: ${data.total_score}</p></div>`;
+                return;
+            }
+
+            currentSubmissionId = data.submission_id;
+            let remainingSeconds = data.remaining_seconds;
+
+            let html = `
+                <div style="display:flex; justify-content:space-between; align-items:center; background:#1a222d; padding:10px 15px; border-radius:6px; margin-bottom:15px;">
+                    <h3 style="margin:0; color:#fff;">${data.title}</h3>
+                    <div id="exam-timer" style="background:#e74a3b; color:#fff; padding:5px 12px; border-radius:4px; font-weight:bold;"></div>
+                </div>
+                <form id="exam-form" style="display:flex; flex-direction:column; gap:15px;">
+            `;
+
+            data.questions.forEach((q, idx) => {
+                html += `<div style="background:#151a21; padding:15px; border-radius:8px; border:1px solid #333;" data-qid="${q.id}">`;
+                html += `<p style="color:#fff; font-weight:bold;">${idx + 1}. ${q.text} <span style="font-size:12px; color:#aaa;">(${q.points} نمره)</span></p>`;
+
+                if (q.question_type === "mcq" || q.question_type === "true_false") {
+                    q.options.forEach(opt => {
+                        html += `<label style="display:block; color:#ccc; margin:6px 0; cursor:pointer;"><input type="radio" name="q_${q.id}" value="${opt}"> ${opt}</label>`;
+                    });
+                } else if (q.question_type === "fill_blank") {
+                    html += `<input type="text" name="q_${q.id}" placeholder="پاسخ خود را بنویسید..." style="width:100%; padding:8px; background:#222b38; border:1px solid #444; color:#fff; border-radius:4px;">`;
+                } else if (q.question_type === "descriptive") {
+                    html += `<textarea name="q_${q.id}" placeholder="پاسخ تشریحی..." style="width:100%; padding:8px; background:#222b38; border:1px solid #444; color:#fff; border-radius:4px; min-height:80px;"></textarea>`;
+                    html += `<div style="margin-top:8px;"><label style="font-size:12px; color:#36b9cc; cursor:pointer;"><i class="fas fa-camera"></i> آپلود عکس پاسخنامه دست‌نویس <input type="file" class="ans-image-file" data-qid="${q.id}" style="display:none;"></label><span class="upload-status" style="font-size:12px; margin-left:10px; color:#1cc88a;"></span></div>`;
+                }
+                html += `</div>`;
+            });
+
+            html += `<button type="button" id="btn-submit-exam" class="room-btn primary" style="background:#1cc88a; color:#fff; padding:12px; border:none; border-radius:6px; font-size:16px; cursor:pointer; font-weight:bold;">ثبت نهایی و ارسال پاسخ‌ها</button>`;
+            html += `</form>`;
+
+            assessmentModalBody.innerHTML = html;
+
+            // اتصال رویداد آپلود عکس
+            document.querySelectorAll(".ans-image-file").forEach(input => {
+                input.addEventListener("change", async (e) => {
+                    const file = e.target.files[0];
+                    const qId = e.target.getAttribute("data-qid");
+                    if (!file) return;
+
+                    const formData = new FormData();
+                    formData.append("file", file);
+                    formData.append("question_id", qId);
+                    formData.append("user_id", userId);
+
+                    const statusSpan = e.target.parentElement.querySelector(".upload-status");
+                    statusSpan.innerText = "در حال آپلود...";
+
+                    const upRes = await fetch(`/api/assessments/${currentSubmissionId}/upload-answer-image`, {
+                        method: 'POST',
+                        body: formData
+                    });
+                    if (upRes.ok) {
+                        statusSpan.innerText = "✓ عکس آپلود شد";
+                    } else {
+                        statusSpan.innerText = "خطا در آپلود";
+                    }
+                });
+            });
+
+            // شروع تایمر معکوس
+            const timerEl = document.getElementById("exam-timer");
+            examTimerInterval = setInterval(() => {
+                remainingSeconds--;
+                let m = Math.floor(remainingSeconds / 60);
+                let s = remainingSeconds % 60;
+                timerEl.innerText = `زمان باقی‌مانده: ${m}:${s < 10 ? '0' : ''}${s}`;
+
+                if (remainingSeconds <= 0) {
+                    clearInterval(examTimerInterval);
+                    alert("زمان آزمون به پایان رسید! پاسخ‌ها به صورت خودکار ثبت می‌شوند.");
+                    submitExamAnswers(data.questions, userId);
+                }
+            }, 1000);
+
+            document.getElementById("btn-submit-exam").addEventListener("click", () => {
+                if (confirm("آیا از ثبت نهایی پاسخ‌ها اطمینان دارید؟")) {
+                    clearInterval(examTimerInterval);
+                    submitExamAnswers(data.questions, userId);
+                }
+            });
+
+        } catch (err) {
+            console.error(err);
+            assessmentModalBody.innerHTML = `<p style="color: #e74a3b;">خطا در بارگذاری سوالات آزمون.</p>`;
+        }
+    };
+
+    async function submitExamAnswers(questions, userId) {
+        const answers = [];
+        questions.forEach(q => {
+            const qType = q.question_type;
+            let val = "";
+            if (qType === "mcq" || qType === "true_false") {
+                const checked = document.querySelector(`input[name="q_${q.id}"]:checked`);
+                if (checked) val = checked.value;
+            } else {
+                const el = document.querySelector(`[name="q_${q.id}"]`);
+                if (el) val = el.value;
+            }
+            answers.push({ question_id: q.id, student_answer: val });
+        });
+
+        const payload = {
+            answers: answers,
+            focus_lost_count: focusLostCount
+        };
+
+        const res = await fetch(`/api/assessments/${currentSubmissionId}/finish?user_id=${userId}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
+        const result = await res.json();
+        assessmentModalBody.innerHTML = `
+            <div style="text-align:center; padding:30px;">
+                <i class="fas fa-check-circle fa-3x" style="color:#1cc88a; margin-bottom:15px;"></i>
+                <h3 style="color:#fff;">آزمون با موفقیت ثبت شد</h3>
+                <p style="color:#ccc;">نمره خودکار ثبت‌شده: <strong>${result.total_score}</strong></p>
+                <p style="color:#aaa; font-size:13px;">تعداد دفعات خروج از صفحه (تخلف): ${result.focus_lost_count}</p>
+                <button onclick="document.getElementById('assessment-modal').style.display='none'" class="room-btn primary" style="background:#4e73df; color:#fff; padding:8px 20px; border:none; border-radius:4px; cursor:pointer; margin-top:15px;">بازگشت به کلاس</button>
+            </div>
+        `;
+        currentSubmissionId = null;
+    }
+
+    window.viewTeacherSubmissions = async function(assessmentId, teacherId) {
+        assessmentModalBody.innerHTML = `<div style="text-align:center; padding: 30px;"><i class="fas fa-spinner fa-spin fa-2x"></i><p>در حال بارگذاری لیست پاسخ‌نامه‌ها...</p></div>`;
+        try {
+            const res = await fetch(`/api/assessments/${assessmentId}/submissions?teacher_id=${teacherId}`);
+            const subs = await res.json();
+
+            let html = `<h4>پاسخ‌نامه‌های ارسالی دانش‌آموزان</h4><div style="display:flex; flex-direction:column; gap:10px; margin-top:10px;">`;
+            if (subs.length === 0) {
+                html += `<p style="color:#aaa;">هنوز هیچ دانش‌آموزی در این آزمون شرکت نکرده است.</p>`;
+            } else {
+                subs.forEach(s => {
+                    html += `
+                        <div style="background:#1a222d; padding:12px; border-radius:6px; display:flex; justify-content:space-between; align-items:center;">
+                            <div>
+                                <strong style="color:#fff;">${s.student_name}</strong>
+                                <p style="margin:4px 0 0 0; font-size:12px; color:#aaa;">وضعیت: ${s.status} | نمره کل: <span style="color:#1cc88a; font-weight:bold;">${s.total_score}</span> | تخلف فوکوس: ${s.focus_lost_count}</p>
+                            </div>
+                            <button onclick="reviewSubmission(${s.submission_id}, ${teacherId})" class="room-btn" style="background:#36b9cc; color:#fff; border:none; padding:6px 14px; border-radius:4px; cursor:pointer;">تصحیح و بررسی</button>
+                        </div>
+                    `;
+                });
+            }
+            html += `</div><button onclick="openAssessmentDashboard()" class="room-btn" style="background:#555; color:#fff; border:none; padding:8px 16px; border-radius:4px; margin-top:15px; cursor:pointer;">بازگشت</button>`;
+            assessmentModalBody.innerHTML = html;
+        } catch (err) {
+            console.error(err);
+        }
+    };
+
+    window.reviewSubmission = async function(submissionId, teacherId) {
+        assessmentModalBody.innerHTML = `<div style="text-align:center; padding: 30px;"><i class="fas fa-spinner fa-spin fa-2x"></i><p>در حال بارگذاری برگه...</p></div>`;
+        try {
+            const res = await fetch(`/api/assessments/submission/${submissionId}/review?teacher_id=${teacherId}`);
+            const data = await res.json();
+
+            let html = `
+                <div style="margin-bottom:15px; background:#1a222d; padding:12px; border-radius:6px;">
+                    <h4 style="margin:0; color:#fff;">برگه آزمون: ${data.student_name}</h4>
+                    <p style="margin:4px 0 0 0; font-size:13px; color:#aaa;">نمره کل فعلی: <strong style="color:#1cc88a;">${data.total_score}</strong> | وضعیت: ${data.status} | تخلف: ${data.focus_lost_count}</p>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:15px;">
+            `;
+
+            data.questions.forEach((q, idx) => {
+                html += `
+                    <div style="background:#151a21; padding:15px; border-radius:8px; border:1px solid #333;">
+                        <p style="color:#fff; font-weight:bold;">${idx + 1}. ${q.text} <span style="font-size:12px; color:#aaa;">(بارم: ${q.max_points})</span></p>
+                        <p style="color:#36b9cc; font-size:13px; margin:5px 0;">پاسخ دانش‌آموز: <strong>${q.student_answer || '(ثبت نشده)'}</strong></p>
+                        ${q.image_path ? `<div style="margin:10px 0;"><a href="${q.image_path}" target="_blank"><img src="${q.image_path}" style="max-height:150px; border-radius:4px; border:1px solid #555;"></a></div>` : ''}
+                        ${q.correct_answer ? `<p style="color:#1cc88a; font-size:12px;">پاسخ صحیح مرجع: ${q.correct_answer}</p>` : ''}
+                        
+                        <div style="display:flex; gap:10px; margin-top:10px; align-items:center;">
+                            <input type="number" id="score_q_${q.question_id}" value="${q.score_awarded}" max="${q.max_points}" min="0" step="0.5" style="width:80px; padding:6px; background:#222b38; border:1px solid #444; color:#fff; border-radius:4px;" placeholder="نمره">
+                            <input type="text" id="feedback_q_${q.question_id}" value="${q.teacher_feedback || ''}" placeholder="بازخورد مدرس..." style="flex:1; padding:6px; background:#222b38; border:1px solid #444; color:#fff; border-radius:4px;">
+                            <button onclick="saveQuestionGrade(${submissionId}, ${q.question_id}, ${teacherId})" class="room-btn" style="background:#4e73df; color:#fff; border:none; padding:6px 14px; border-radius:4px; cursor:pointer;">ثبت نمره</button>
+                        </div>
+                    </div>
+                `;
+            });
+
+            html += `</div><button onclick="viewTeacherSubmissions(${data.assessment_id || 1}, ${teacherId})" class="room-btn" style="background:#555; color:#fff; border:none; padding:8px 16px; border-radius:4px; margin-top:15px; cursor:pointer;">بازگشت به لیست</button>`;
+            assessmentModalBody.innerHTML = html;
+
+        } catch (err) {
+            console.error(err);
+        }
+    };
+
+    window.saveQuestionGrade = async function(submissionId, questionId, teacherId) {
+        const score = parseFloat(document.getElementById(`score_q_${questionId}`).value) || 0;
+        const feedback = document.getElementById(`feedback_q_${questionId}`).value || "";
+
+        const res = await fetch(`/api/assessments/submission/${submissionId}/grade-descriptive?question_id=${questionId}&score=${score}&feedback=${encodeURIComponent(feedback)}&teacher_id=${teacherId}`, {
+            method: 'POST'
+        });
+
+        if (res.ok) {
+            alert("نمره این سوال ثبت شد.");
+        } else {
+            alert("خطا در ثبت نمره.");
+        }
+    };
+});

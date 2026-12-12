@@ -7,6 +7,11 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- کتابخانه استاندارد jsPDF جهت ساخت فوری فایل PDF اسلایدها در فرانت‌اند -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- کتابخانه KaTeX برای رندر فرمول‌های ریاضی و فیزیک در آزمون -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+    
     <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
     <style>
         body { font-family: 'Vazirmatn', sans-serif; touch-action: manipulation; }
@@ -65,6 +70,13 @@
                 <span class="hidden md:inline">گزارش غیبت</span>
             </button>
 
+            <!-- دکمه آزمون‌ها (طراحی هماهنگ با دکمه‌های کلاس) -->
+            <button id="btn-open-assessment" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer" title="آزمون‌های آنلاین">
+                <span>📝</span>
+                <span class="hidden sm:inline">آزمون‌ها</span>
+            </button>
+
+            <!-- دکمه اجازه گرفتن -->
             <button id="btn-raise-hand" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer">
                 <span>✋</span>
                 <span class="hidden sm:inline">اجازه</span>
@@ -282,6 +294,35 @@
                     <span>دریافت PDF گزارش حضور</span>
                 </button>
                 <button id="btn-modal-done" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer">
+                    بستن
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- مودال آزمون‌های آنلاین (هوشمند، تایمر، KaTeX و پاسخنامه) -->
+    <!-- بعد (بدون کلاس hidden، تا جاوااسکریپت با flex آن را نمایش دهد) -->
+<div id="assessment-modal" class="fixed inset-0 z-50 items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4" style="display: none;">
+
+        <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-100">
+            <div class="p-4 bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 text-white flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <div>
+                        <h3 class="font-bold text-sm">سامانه آزمون‌های آنلاین و هوشمند</h3>
+                        <p class="text-[11px] text-slate-300">ارزیابی کلاسی، رندومایزر ضدتقلب و تصحیح برخط</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btn-close-assessment-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
+                </div>
+            </div>
+
+            <!-- بدنه پویا برای فرم ایجاد یا اجرای آزمون -->
+            <div id="assessment-modal-body" class="p-5 overflow-y-auto flex-1 bg-slate-50"></div>
+
+            <div class="p-3 bg-white border-t border-slate-100 flex justify-end">
+                <button id="btn-close-assessment-bottom" class="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs transition cursor-pointer">
                     بستن
                 </button>
             </div>
