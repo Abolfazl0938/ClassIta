@@ -2,82 +2,100 @@
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>اتاق زنده کلاس | کلاسیتا</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- کتابخانه استاندارد jsPDF جهت ساخت فوری فایل PDF اسلایدها در فرانت‌اند -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;900&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Vazirmatn', sans-serif; }
+        body { font-family: 'Vazirmatn', sans-serif; touch-action: manipulation; }
+        .touch-none { touch-action: none; }
     </style>
 </head>
-<body class="bg-slate-100 h-screen flex flex-col overflow-hidden">
+<body class="bg-slate-100 h-screen flex flex-col overflow-hidden select-none">
 
     <!-- نوار بالای کلاس -->
-    <header class="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shadow-xs">
-        <div class="flex items-center gap-3">
+    <header class="bg-white border-b border-slate-200 px-3 sm:px-4 py-2 flex items-center justify-between shadow-xs z-20">
+        <div class="flex items-center gap-2 sm:gap-3">
             <a href="/" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
                 <svg class="w-5 h-5 transform rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
                 </svg>
             </a>
             <div>
-                <h1 id="class-title-header" class="text-sm font-black text-slate-800">در حال اتصال به کلاس...</h1>
+                <h1 id="class-title-header" class="text-xs sm:text-sm font-black text-slate-800 line-clamp-1">در حال اتصال...</h1>
                 <p id="class-role-badge" class="text-[10px] text-blue-600 font-semibold"></p>
             </div>
         </div>
 
-        <div class="flex items-center gap-2">
-            <!-- کنترل‌های پخش صوت و تصویر زنده -->
-            <button id="btn-toggle-mic" class="hidden items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer">
-                <span id="mic-icon">🎙️</span>
-                <span id="mic-text">میکروفون</span>
-            </button>
-            <button id="btn-toggle-cam" class="hidden items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer">
-                <span id="cam-icon">📹</span>
-                <span id="cam-text">دوربین</span>
+        <div class="flex items-center gap-1.5 sm:gap-2">
+            <!-- تب جابه‌جایی بین استریم و تخته -->
+            <div class="flex bg-slate-100 p-0.5 rounded-xl border border-slate-200 text-xs font-bold">
+                <button id="view-tab-stream" class="px-2.5 py-1 rounded-lg bg-white text-blue-600 shadow-xs transition cursor-pointer">
+                    📹 ویدیو
+                </button>
+                <button id="view-tab-board" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-800 transition cursor-pointer flex items-center gap-1">
+                    🖍️ تخته
+                </button>
+            </div>
+
+            <!-- دکمه باز کردن لیست حاضرین و مدیریت دسترسی (در تمام ابعاد) -->
+            <button id="btn-open-users-modal" class="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border border-slate-200 cursor-pointer">
+                <span>👥</span>
+                <span class="hidden sm:inline">حاضرین</span>
+                <span id="header-users-count" class="px-1.5 py-0.2 bg-blue-100 text-blue-700 rounded-full text-[10px]">1</span>
             </button>
 
-            <!-- دکمه گزارش حضور و غیاب (ویژه استاد) -->
-            <button id="btn-attendance-report" class="hidden items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold border border-indigo-200 transition active:scale-95 cursor-pointer">
+            <!-- کنترل‌های میکروفون و دوربین -->
+            <button id="btn-toggle-mic" class="hidden items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer">
+                <span id="mic-icon">🎙️</span>
+                <span id="mic-text" class="hidden sm:inline">میکروفون</span>
+            </button>
+            <button id="btn-toggle-cam" class="hidden items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer">
+                <span id="cam-icon">📹</span>
+                <span id="cam-text" class="hidden sm:inline">دوربین</span>
+            </button>
+
+            <!-- دکمه گزارش حضور و غیاب استاد -->
+            <button id="btn-attendance-report" class="hidden items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold border border-indigo-200 transition cursor-pointer">
                 <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/>
                 </svg>
-                <span>گزارش حضور و غیاب</span>
+                <span class="hidden md:inline">گزارش غیبت</span>
             </button>
 
-            <button id="btn-raise-hand" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer">
+            <button id="btn-raise-hand" class="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer">
                 <span>✋</span>
-                <span>اجازه سوال</span>
+                <span class="hidden sm:inline">اجازه</span>
             </button>
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full text-[11px] font-bold border border-emerald-200">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span id="online-count">۱ آنلاین</span>
-            </span>
         </div>
     </header>
 
-    <!-- بدنه اصلی اتاق -->
+    <!-- بدنه اصلی -->
     <div class="flex-1 flex overflow-hidden">
         
-        <!-- ستون اعضای آنلاین -->
-        <aside class="w-64 bg-white border-l border-slate-200 hidden sm:flex flex-col">
-            <div class="p-3 border-b border-slate-100 font-bold text-xs text-slate-600 flex justify-between items-center">
-                <span>حاضرین در کلاس</span>
+        <!-- ستون سایدبار حاضرین (برای صفحات عریض) -->
+        <aside class="w-72 bg-white border-l border-slate-200 hidden md:flex flex-col">
+            <div class="p-3 border-b border-slate-100 font-bold text-xs text-slate-700 flex justify-between items-center bg-slate-50">
+                <span class="flex items-center gap-1.5">
+                    <span>👥 حاضرین در کلاس</span>
+                    <span id="online-count-badge" class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px]">۱ آنلاین</span>
+                </span>
                 <span class="text-[10px] text-slate-400">مدیریت دسترسی</span>
             </div>
-            <ul id="online-users-list" class="flex-1 overflow-y-auto p-2 space-y-1.5 text-xs">
-                <!-- لیست آنلاین‌ها با دکمه دسترسی -->
+            <ul id="online-users-list" class="flex-1 overflow-y-auto p-2.5 space-y-2 text-xs">
+                <!-- لیست اعضا -->
             </ul>
         </aside>
 
-        <!-- پنل میانی و تعاملی: پخش زنده و چت -->
-        <main class="flex-1 flex flex-col bg-slate-50 overflow-hidden">
+        <!-- پنل اصلی (استریم یا تخته) و چت -->
+        <main class="flex-1 flex flex-col bg-slate-50 overflow-hidden relative">
             
-            <!-- کادر پخش زنده چندرسانه‌ای (WebRTC Low Latency) -->
-            <div id="media-stage" class="bg-slate-900 border-b border-slate-800 p-3 flex flex-col md:flex-row gap-3 items-center justify-center min-h-[220px] max-h-[340px] transition-all">
+            <!-- کادر استریم و ویدیو -->
+            <div id="media-stage" class="bg-slate-900 border-b border-slate-800 p-2 sm:p-3 flex flex-col md:flex-row gap-2 sm:gap-3 items-center justify-center min-h-[190px] max-h-[340px] transition-all">
                 
-                <!-- تصویر اصلی: استاد -->
-                <div class="relative flex-1 w-full h-full min-h-[190px] bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner">
+                <div class="relative flex-1 w-full h-full min-h-[160px] bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800 shadow-inner">
                     <video id="teacher-video" autoplay playsinline class="w-full h-full object-contain"></video>
                     <div id="teacher-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-2">
                         <div class="w-12 h-12 rounded-full bg-slate-800/80 flex items-center justify-center text-lg text-slate-300">👨‍🏫</div>
@@ -89,8 +107,7 @@
                     </div>
                 </div>
 
-                <!-- تصویر فرعی: شاگرد دارای مجوز -->
-                <div id="student-stream-box" class="relative w-full md:w-64 h-[190px] bg-slate-950 rounded-2xl overflow-hidden hidden flex items-center justify-center border border-indigo-900/50 shadow-inner">
+                <div id="student-stream-box" class="relative w-full md:w-64 h-[160px] bg-slate-950 rounded-2xl overflow-hidden hidden flex items-center justify-center border border-indigo-900/50 shadow-inner">
                     <video id="student-video" autoplay playsinline class="w-full h-full object-contain"></video>
                     <div id="student-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-1">
                         <div class="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center text-sm">🎓</div>
@@ -103,26 +120,124 @@
                 </div>
 
             </div>
+
+            <!-- تخته تعاملی (Whiteboard) با قابلیت چند اسلایدی و دانلود PDF -->
+            <div id="board-container" class="hidden flex-1 flex-col bg-slate-200 overflow-hidden relative">
+                
+                <!-- نوار ابزار تخته -->
+                <div class="bg-white border-b border-slate-200 px-2 sm:px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto shadow-xs z-10">
+                    
+                    <div class="flex items-center gap-1.5 sm:gap-2">
+                        <!-- وضعیت مجوز -->
+                        <span id="board-permission-indicator" class="text-[10px] sm:text-[11px] px-2 py-1 rounded-lg font-bold bg-slate-100 text-slate-600 whitespace-nowrap">
+                            فقط مشاهده
+                        </span>
+
+                        <!-- کنترل اسلایدها و صفحات تخته -->
+                        <div class="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
+                            <button id="btn-prev-slide" class="p-1 px-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-2xs cursor-pointer">◀</button>
+                            <span id="slide-number-display" class="text-xs font-black text-slate-700 px-2">صفحه ۱ از ۱</span>
+                            <button id="btn-next-slide" class="p-1 px-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition shadow-2xs cursor-pointer">▶</button>
+                            <button id="btn-add-slide" class="hidden px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition cursor-pointer">
+                                ➕ صفحه جدید
+                            </button>
+                        </div>
+
+                        <!-- ابزارهای نقاشی (برای افراد مجاز) -->
+                        <div id="board-tools-panel" class="hidden items-center gap-1.5">
+                            <div class="h-4 w-px bg-slate-200 mx-0.5"></div>
+                            <button data-color="#0f172a" class="color-btn w-6 h-6 rounded-full bg-slate-900 ring-2 ring-offset-1 ring-blue-500 cursor-pointer"></button>
+                            <button data-color="#dc2626" class="color-btn w-6 h-6 rounded-full bg-rose-600 hover:scale-110 transition cursor-pointer"></button>
+                            <button data-color="#2563eb" class="color-btn w-6 h-6 rounded-full bg-blue-600 hover:scale-110 transition cursor-pointer"></button>
+                            <button data-color="#16a34a" class="color-btn w-6 h-6 rounded-full bg-emerald-600 hover:scale-110 transition cursor-pointer"></button>
+
+                            <!-- پاک‌کن -->
+                            <button id="btn-tool-eraser" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer">
+                                <span>🧹</span>
+                                <span class="hidden sm:inline">پاک‌کن</span>
+                            </button>
+
+                            <!-- ضخامت خط -->
+                            <select id="board-stroke-width" class="bg-slate-100 border border-slate-200 text-[11px] font-bold rounded-lg px-1.5 py-1 outline-none text-slate-700 cursor-pointer">
+                                <option value="2">نازک</option>
+                                <option value="4" selected>متوسط</option>
+                                <option value="8">ضخیم</option>
+                            </select>
+
+                            <!-- پاک کردن این صفحه -->
+                            <button id="btn-board-clear" class="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-bold border border-rose-200 transition cursor-pointer whitespace-nowrap">
+                                پاکسازی صفحه
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- بخش دانلود تصویر و پی‌دی‌اف -->
+                    <div class="flex items-center gap-1.5">
+                        <button id="btn-download-board-png" title="دانلود تصویر همین صفحه" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold border border-slate-200 transition flex items-center gap-1 cursor-pointer whitespace-nowrap">
+                            <span>🖼️</span>
+                            <span class="hidden sm:inline">تصویر صفحه</span>
+                        </button>
+                        <button id="btn-download-board-pdf" title="دانلود کلیه اسلایدها در یک پی‌دی‌اف" class="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                            </svg>
+                            <span>دریافت PDF کل تخته</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- بوم تخته هوشمند -->
+                <div class="flex-1 relative w-full h-full bg-white overflow-hidden">
+                    <canvas id="whiteboard" class="w-full h-full block touch-none cursor-crosshair"></canvas>
+                </div>
+            </div>
             
-            <!-- کادر اعلان‌ها و پیام‌ها -->
-            <div id="messages-container" class="flex-1 overflow-y-auto p-4 space-y-3">
-                <div class="text-center text-xs text-slate-400 py-2">
-                    به اتاق کلاس خوش آمدید. پیام‌ها و استریم صوتی-تصویری بدون تأخیر در جریان است.
+            <!-- پیام‌ها و اعلان‌ها -->
+            <div id="messages-container" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2 sm:space-y-3">
+                <div class="text-center text-xs text-slate-400 py-1">
+                    به اتاق کلاس خوش آمدید. پیام‌ها، تخته و استریم صوتی-تصویری بدون تأخیر در جریان است.
                 </div>
             </div>
 
-            <!-- نوار ارسال پیام -->
-            <footer class="p-3 bg-white border-t border-slate-200">
+            <!-- نوار ارسال چت -->
+            <footer class="p-2 sm:p-3 bg-white border-t border-slate-200 z-10">
                 <form id="chat-form" class="flex items-center gap-2">
                     <input type="text" id="chat-input" placeholder="پیام خود را بنویسید..." 
-                           class="flex-1 px-4 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
+                           class="flex-1 px-3 sm:px-4 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button type="submit" class="px-3.5 sm:px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition">
                         ارسال
                     </button>
                 </form>
             </footer>
 
         </main>
+    </div>
+
+    <!-- مودال لیست حاضرین و مدیریت دسترسی (در موبایل و دسکتاپ با کلیک باز می‌شود) -->
+    <div id="users-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm hidden p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] border border-slate-100">
+            <div class="p-4 bg-slate-900 text-white flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <h3 class="font-bold text-sm">لیست حاضرین و مدیریت دسترسی</h3>
+                </div>
+                <button id="btn-close-users-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
+            </div>
+            <div class="p-3 bg-slate-50 border-b border-slate-200 text-xs text-slate-500 flex justify-between items-center">
+                <span>افراد آنلاین در جلسه</span>
+                <span id="modal-users-count" class="font-bold text-blue-600">۱ نفر</span>
+            </div>
+            <div class="p-3 overflow-y-auto flex-1">
+                <ul id="modal-users-list" class="space-y-2 text-xs">
+                    <!-- اعضا همراه دکمه‌های کنترل تخته و صوت -->
+                </ul>
+            </div>
+            <div class="p-3 bg-slate-50 border-t border-slate-100 flex justify-end">
+                <button id="btn-close-users-modal-bottom" class="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs transition cursor-pointer">
+                    بستن
+                </button>
+            </div>
+        </div>
     </div>
 
     <!-- مودال پایش هوشمند زمان مفید و غیرمفید -->
@@ -133,13 +248,10 @@
                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
                     <div>
                         <h3 class="font-bold text-sm">پایش هوشمند و حضور و غیاب شاگردان</h3>
-                        <p class="text-[11px] text-slate-300">محاسبه تجمیعی زمان مفید (تب فعال) و ارزیابی شرط حضور (بیش از ۵۰٪ زمان کل کلاس)</p>
+                        <p class="text-[11px] text-slate-300">محاسبه تجمیعی زمان مفید (تب فعال) و ارزیابی شرط حضور</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-2">
-                    <span class="text-[10px] bg-white/10 text-emerald-300 px-2.5 py-1 rounded-full font-mono">
-                        بروزرسانی داده‌ها
-                    </span>
                     <button id="btn-close-attendance-modal" class="text-white/70 hover:text-white p-1 text-xl font-bold cursor-pointer">&times;</button>
                 </div>
             </div>
@@ -151,10 +263,10 @@
                             <tr class="text-slate-400 border-b border-slate-200 pb-3 font-semibold">
                                 <th class="pb-3 pr-2">نام دانش‌آموز</th>
                                 <th class="pb-3 text-center">وضعیت اتصال</th>
-                                <th class="pb-3 text-emerald-600 font-bold">زمان مفید (در کلاس)</th>
-                                <th class="pb-3 text-rose-500 font-bold">زمان غیرمفید (خارج از تب)</th>
-                                <th class="pb-3 text-center">درصد مشارکت</th>
-                                <th class="pb-3 text-center">وضعیت نهایی حضور</th>
+                                <th class="pb-3 text-emerald-600 font-bold">زمان مفید</th>
+                                <th class="pb-3 text-rose-500 font-bold">زمان غیرمفید</th>
+                                <th class="pb-3 text-center">درصد حضور</th>
+                                <th class="pb-3 text-center">وضعیت نهایی</th>
                             </tr>
                         </thead>
                         <tbody id="attendance-table-body" class="divide-y divide-slate-100"></tbody>
@@ -167,10 +279,10 @@
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                     </svg>
-                    <span>دریافت فایل PDF گزارش</span>
+                    <span>دریافت PDF گزارش حضور</span>
                 </button>
                 <button id="btn-modal-done" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition cursor-pointer">
-                    بستن پنجره
+                    بستن
                 </button>
             </div>
         </div>

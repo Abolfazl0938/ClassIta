@@ -23,6 +23,7 @@ let localStream = null;
 let isAudioActive = false;
 let isVideoActive = false;
 let canBroadcast = (userRole === 'teacher');
+let canDrawOnBoard = (userRole === 'teacher');
 
 const peerConnections = {};
 const pendingIceCandidates = {};
@@ -54,6 +55,335 @@ function updateMediaControlsVisibility() {
     }
 }
 
+// ==================== سوئیچ نمای استریم / تخته ====================
+const tabStream = document.getElementById("view-tab-stream");
+const tabBoard = document.getElementById("view-tab-board");
+const mediaStage = document.getElementById("media-stage");
+const boardContainer = document.getElementById("board-container");
+const messagesContainer = document.getElementById("messages-container");
+
+tabStream.addEventListener("click", () => {
+    tabStream.className = "px-2.5 py-1 rounded-lg bg-white text-blue-600 shadow-xs transition cursor-pointer";
+    tabBoard.className = "px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-800 transition cursor-pointer flex items-center gap-1";
+    mediaStage.classList.remove("hidden");
+    boardContainer.classList.add("hidden");
+    messagesContainer.classList.remove("hidden");
+});
+
+tabBoard.addEventListener("click", () => {
+    tabBoard.className = "px-2.5 py-1 rounded-lg bg-white text-blue-600 shadow-xs transition cursor-pointer flex items-center gap-1";
+    tabStream.className = "px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-800 transition cursor-pointer";
+    mediaStage.classList.add("hidden");
+    boardContainer.classList.remove("hidden");
+    boardContainer.classList.add("flex");
+    messagesContainer.classList.add("hidden");
+    resizeCanvas();
+    redrawCurrentSlide();
+});
+
+// ==================== مدیریت چند اسلایدی تخته و نقاشی ====================
+const canvas = document.getElementById("whiteboard");
+const ctx = canvas.getContext("2d");
+const boardIndicator = document.getElementById("board-permission-indicator");
+const boardToolsPanel = document.getElementById("board-tools-panel");
+const strokeWidthSelect = document.getElementById("board-stroke-width");
+const btnEraser = document.getElementById("btn-tool-eraser");
+const btnClearBoard = document.getElementById("btn-board-clear");
+const btnDownloadBoardPng = document.getElementById("btn-download-board-png");
+const btnDownloadBoardPdf = document.getElementById("btn-download-board-pdf");
+const colorButtons = document.querySelectorAll(".color-btn");
+
+const btnPrevSlide = document.getElementById("btn-prev-slide");
+const btnNextSlide = document.getElementById("btn-next-slide");
+const btnAddSlide = document.getElementById("btn-add-slide");
+const slideNumberDisplay = document.getElementById("slide-number-display");
+
+let currentSlideIndex = 0;
+// ساختار: { 0: [strokes], 1: [strokes] }
+let slidesData = { 0: [] };
+
+let isDrawing = false;
+let currentColor = "#0f172a";
+let currentWidth = 4;
+let isEraserMode = false;
+let currentStroke = null;
+
+if (userRole === "teacher") {
+    btnAddSlide.classList.remove("hidden");
+}
+
+function updateSlideNavUI() {
+    const totalSlides = Object.keys(slidesData).length;
+    slideNumberDisplay.textContent = `صفحه ${currentSlideIndex + 1} از ${totalSlides}`;
+}
+
+function updateBoardPermissionUI() {
+    if (canDrawOnBoard) {
+        boardIndicator.textContent = "مجوز نوشتن فعال است ✍️";
+        boardIndicator.className = "text-[10px] sm:text-[11px] px-2 py-1 rounded-lg font-bold bg-emerald-100 text-emerald-700 whitespace-nowrap";
+        boardToolsPanel.classList.remove("hidden");
+        boardToolsPanel.classList.add("flex");
+        canvas.style.cursor = "crosshair";
+    } else {
+        boardIndicator.textContent = "فقط مشاهده";
+        boardIndicator.className = "text-[10px] sm:text-[11px] px-2 py-1 rounded-lg font-bold bg-slate-100 text-slate-600 whitespace-nowrap";
+        boardToolsPanel.classList.add("hidden");
+        boardToolsPanel.classList.remove("flex");
+        canvas.style.cursor = "not-allowed";
+    }
+}
+
+function resizeCanvas() {
+    if (!canvas.parentElement) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+        canvas.width = rect.width;
+        canvas.height = rect.height;
+    }
+}
+window.addEventListener("resize", () => {
+    resizeCanvas();
+    redrawCurrentSlide();
+});
+
+function drawSegment(x1, y1, x2, y2, color, width, isEraser) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x1 * canvas.width, y1 * canvas.height);
+    ctx.lineTo(x2 * canvas.width, y2 * canvas.height);
+    ctx.strokeStyle = isEraser ? "#ffffff" : color;
+    ctx.lineWidth = width;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+}
+
+function redrawCurrentSlide() {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const strokes = slidesData[currentSlideIndex] || [];
+    strokes.forEach(stroke => {
+        if (!stroke.points || stroke.points.length < 2) return;
+        for (let i = 1; i < stroke.points.length; i++) {
+            drawSegment(
+                stroke.points[i - 1].x,
+                stroke.points[i - 1].y,
+                stroke.points[i].x,
+                stroke.points[i].y,
+                stroke.color,
+                stroke.width,
+                stroke.isEraser
+            );
+        }
+    });
+    updateSlideNavUI();
+}
+
+function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    return {
+        x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+        y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+    };
+}
+
+function startDrawing(e) {
+    if (!canDrawOnBoard) return;
+    isDrawing = true;
+    const pos = getPos(e);
+    currentStroke = {
+        color: currentColor,
+        width: currentWidth,
+        isEraser: isEraserMode,
+        points: [pos]
+    };
+    if (e.cancelable && e.touches) e.preventDefault();
+}
+
+function drawMove(e) {
+    if (!isDrawing || !canDrawOnBoard || !currentStroke) return;
+    const pos = getPos(e);
+    const lastPos = currentStroke.points[currentStroke.points.length - 1];
+
+    currentStroke.points.push(pos);
+    drawSegment(lastPos.x, lastPos.y, pos.x, pos.y, currentStroke.color, currentStroke.width, currentStroke.isEraser);
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({
+            type: "board_draw",
+            slide_index: currentSlideIndex,
+            stroke: {
+                color: currentStroke.color,
+                width: currentStroke.width,
+                isEraser: currentStroke.isEraser,
+                points: [lastPos, pos]
+            }
+        }));
+    }
+
+    if (e.cancelable && e.touches) e.preventDefault();
+}
+
+function stopDrawing() {
+    if (!isDrawing) return;
+    isDrawing = false;
+    if (currentStroke && currentStroke.points.length > 1) {
+        if (!slidesData[currentSlideIndex]) slidesData[currentSlideIndex] = [];
+        slidesData[currentSlideIndex].push(currentStroke);
+    }
+    currentStroke = null;
+}
+
+canvas.addEventListener("mousedown", startDrawing);
+canvas.addEventListener("mousemove", drawMove);
+canvas.addEventListener("mouseup", stopDrawing);
+canvas.addEventListener("mouseleave", stopDrawing);
+
+canvas.addEventListener("touchstart", startDrawing, { passive: false });
+canvas.addEventListener("touchmove", drawMove, { passive: false });
+canvas.addEventListener("touchend", stopDrawing);
+
+colorButtons.forEach(btn => {
+    btn.addEventListener("click", () => {
+        isEraserMode = false;
+        btnEraser.className = "px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer";
+        currentColor = btn.getAttribute("data-color");
+        colorButtons.forEach(b => b.classList.remove("ring-2", "ring-offset-1", "ring-blue-500"));
+        btn.classList.add("ring-2", "ring-offset-1", "ring-blue-500");
+    });
+});
+
+btnEraser.addEventListener("click", () => {
+    isEraserMode = !isEraserMode;
+    if (isEraserMode) {
+        btnEraser.className = "px-2 py-1 bg-rose-500 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer";
+        colorButtons.forEach(b => b.classList.remove("ring-2", "ring-offset-1", "ring-blue-500"));
+    } else {
+        btnEraser.className = "px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer";
+        colorButtons[0].classList.add("ring-2", "ring-offset-1", "ring-blue-500");
+        currentColor = colorButtons[0].getAttribute("data-color");
+    }
+});
+
+strokeWidthSelect.addEventListener("change", (e) => {
+    currentWidth = parseInt(e.target.value) || 4;
+});
+
+btnClearBoard.addEventListener("click", () => {
+    if (!canDrawOnBoard) return;
+    if (confirm("آیا از پاک‌کردن محتوای این صفحه برای همه مطمئن هستید؟")) {
+        slidesData[currentSlideIndex] = [];
+        redrawCurrentSlide();
+        if (socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({
+                type: "board_clear",
+                slide_index: currentSlideIndex
+            }));
+        }
+    }
+});
+
+// سوئیچ اسلایدها توسط استاد
+btnPrevSlide.addEventListener("click", () => {
+    if (currentSlideIndex > 0) {
+        currentSlideIndex--;
+        redrawCurrentSlide();
+        if (userRole === "teacher" && socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "board_change_slide", slide_index: currentSlideIndex }));
+        }
+    }
+});
+
+btnNextSlide.addEventListener("click", () => {
+    const total = Object.keys(slidesData).length;
+    if (currentSlideIndex < total - 1) {
+        currentSlideIndex++;
+        redrawCurrentSlide();
+        if (userRole === "teacher" && socket && socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: "board_change_slide", slide_index: currentSlideIndex }));
+        }
+    }
+});
+
+btnAddSlide.addEventListener("click", () => {
+    if (userRole !== "teacher") return;
+    const total = Object.keys(slidesData).length;
+    slidesData[total] = [];
+    currentSlideIndex = total;
+    redrawCurrentSlide();
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "board_change_slide", slide_index: currentSlideIndex }));
+    }
+});
+
+// دانلود تک صفحه PNG
+btnDownloadBoardPng.addEventListener("click", () => {
+    const link = document.createElement("a");
+    link.download = `whiteboard-slide-${currentSlideIndex + 1}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+});
+
+// دانلود یکجای تمام اسلایدها در فایل PDF
+btnDownloadBoardPdf.addEventListener("click", () => {
+    try {
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF('landscape', 'px', [canvas.width || 1200, canvas.height || 700]);
+
+        // ایجاد کانواس موقت در پس‌زمینه برای رندر تمیز هر صفحه
+        const offCanvas = document.createElement("canvas");
+        offCanvas.width = canvas.width || 1200;
+        offCanvas.height = canvas.height || 700;
+        const offCtx = offCanvas.getContext("2d");
+
+        const slideKeys = Object.keys(slidesData).map(k => parseInt(k)).sort((a, b) => a - b);
+
+        slideKeys.forEach((key, index) => {
+            if (index > 0) {
+                pdf.addPage([offCanvas.width, offCanvas.height], 'landscape');
+            }
+
+            // رسم پس‌زمینه سفید
+            offCtx.fillStyle = "#ffffff";
+            offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+
+            const strokes = slidesData[key] || [];
+            strokes.forEach(stroke => {
+                if (!stroke.points || stroke.points.length < 2) return;
+                for (let i = 1; i < stroke.points.length; i++) {
+                    offCtx.save();
+                    offCtx.beginPath();
+                    offCtx.moveTo(stroke.points[i - 1].x * offCanvas.width, stroke.points[i - 1].y * offCanvas.height);
+                    offCtx.lineTo(stroke.points[i].x * offCanvas.width, stroke.points[i].y * offCanvas.height);
+                    offCtx.strokeStyle = stroke.isEraser ? "#ffffff" : stroke.color;
+                    offCtx.lineWidth = stroke.width;
+                    offCtx.lineCap = "round";
+                    offCtx.lineJoin = "round";
+                    offCtx.stroke();
+                    offCtx.restore();
+                }
+            });
+
+            // افزودن شماره صفحه پایین اسلاید در PDF
+            offCtx.fillStyle = "#64748b";
+            offCtx.font = "14px Vazirmatn, sans-serif";
+            offCtx.fillText(`کلاسیتا - صفحه ${index + 1} از ${slideKeys.length}`, 20, offCanvas.height - 20);
+
+            const imgData = offCanvas.toDataURL("image/jpeg", 0.95);
+            pdf.addImage(imgData, 'JPEG', 0, 0, offCanvas.width, offCanvas.height);
+        });
+
+        pdf.save(`Whiteboard-${classTitle.replace(/\s+/g, '_')}-${Date.now()}.pdf`);
+    } catch (e) {
+        console.error("خطا در ایجاد PDF:", e);
+        alert("خطا در ذخیره PDF تخته رخ داد.");
+    }
+});
+
 // ==================== مدیریت وب‌سوکت ====================
 const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 const wsUrl = `${protocol}//${window.location.host}/ws/class/${classId}?user_id=${currentUser.id}&name=${encodeURIComponent(userDisplayName)}&role=${userRole}`;
@@ -65,7 +395,6 @@ function connectWebSocket() {
 
     socket.onopen = () => {
         addSystemMessage("ارتباط زنده با کلاس برقرار شد.");
-        // به محض برقراری اتصال وب‌سوکت، حضور اولیه ثبت می‌شود
         sendHeartbeat();
     };
 
@@ -74,7 +403,19 @@ function connectWebSocket() {
 
         if (data.type === "init_state") {
             canBroadcast = (userRole === "teacher") || data.can_broadcast;
+            canDrawOnBoard = (userRole === "teacher") || data.can_draw;
             updateMediaControlsVisibility();
+            updateBoardPermissionUI();
+
+            if (data.board_state) {
+                currentSlideIndex = data.board_state.current_slide || 0;
+                if (data.board_state.slides) {
+                    slidesData = data.board_state.slides;
+                }
+                resizeCanvas();
+                redrawCurrentSlide();
+            }
+
             if (data.online_users) {
                 updateOnlineUsers(data.online_users);
             }
@@ -97,6 +438,41 @@ function connectWebSocket() {
             updateMediaControlsVisibility();
             stopLocalStreamCompletely();
             addAlertMessage("🔒 اجازه صحبت شما توسط استاد لغو شد.");
+        } else if (data.type === "board_permission_granted") {
+            canDrawOnBoard = true;
+            updateBoardPermissionUI();
+            addAlertMessage("🖍️ استاد به شما مجوز نوشتن روی تخته را داد.");
+        } else if (data.type === "board_permission_revoked") {
+            canDrawOnBoard = false;
+            updateBoardPermissionUI();
+            addAlertMessage("🔒 مجوز نوشتن شما روی تخته لغو شد.");
+        } else if (data.type === "board_slide_changed") {
+            currentSlideIndex = data.slide_index;
+            if (!slidesData[currentSlideIndex]) slidesData[currentSlideIndex] = [];
+            resizeCanvas();
+            redrawCurrentSlide();
+        } else if (data.type === "board_draw") {
+            const slideIdx = data.slide_index || 0;
+            if (!slidesData[slideIdx]) slidesData[slideIdx] = [];
+            slidesData[slideIdx].push(data.stroke);
+
+            if (slideIdx === currentSlideIndex && data.stroke && data.stroke.points && data.stroke.points.length >= 2) {
+                const pts = data.stroke.points;
+                drawSegment(
+                    pts[0].x, pts[0].y,
+                    pts[1].x, pts[1].y,
+                    data.stroke.color,
+                    data.stroke.width,
+                    data.stroke.isEraser
+                );
+            }
+        } else if (data.type === "board_clear") {
+            const slideIdx = data.slide_index || 0;
+            slidesData[slideIdx] = [];
+            if (slideIdx === currentSlideIndex) {
+                redrawCurrentSlide();
+                addSystemMessage(`🧹 صفحه ${slideIdx + 1} تخته پاکسازی شد.`);
+            }
         } else if (data.type === "webrtc_offer") {
             await handleWebRtcOffer(data);
         } else if (data.type === "webrtc_answer") {
@@ -114,7 +490,7 @@ function connectWebSocket() {
     };
 }
 
-// ==================== کنترل رسانه و WebRTC ====================
+// ==================== کنترل WebRTC و استریم ====================
 
 async function enableAudioHardware() {
     try {
@@ -446,13 +822,13 @@ function handleStreamStopped(uid) {
 
 function updateButtonStates() {
     btnMic.className = isAudioActive
-        ? "inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
-        : "inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer";
+        ? "inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+        : "inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer";
     micText.textContent = isAudioActive ? "میکروفون روشن" : "میکروفون خاموش";
 
     btnCam.className = isVideoActive
-        ? "inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
-        : "inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer";
+        ? "inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+        : "inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer";
     camText.textContent = isVideoActive ? "دوربین روشن" : "دوربین خاموش";
 }
 
@@ -476,12 +852,103 @@ btnCam.addEventListener("click", async () => {
     updateButtonStates();
 });
 
-// ==================== مدیریت چت و لیست کاربران ====================
-const messagesContainer = document.getElementById("messages-container");
+// ==================== مدیریت حاضرین و مودال ====================
+const headerUsersCount = document.getElementById("header-users-count");
+const onlineCountBadge = document.getElementById("online-count-badge");
+const onlineUsersList = document.getElementById("online-users-list");
+const modalUsersList = document.getElementById("modal-users-list");
+const modalUsersCount = document.getElementById("modal-users-count");
+const usersModal = document.getElementById("users-modal");
+const btnOpenUsersModal = document.getElementById("btn-open-users-modal");
+const btnCloseUsersModal = document.getElementById("btn-close-users-modal");
+const btnCloseUsersModalBottom = document.getElementById("btn-close-users-modal-bottom");
+
+btnOpenUsersModal.addEventListener("click", () => usersModal.classList.remove("hidden"));
+btnCloseUsersModal.addEventListener("click", () => usersModal.classList.add("hidden"));
+btnCloseUsersModalBottom.addEventListener("click", () => usersModal.classList.add("hidden"));
+
+function updateOnlineUsers(users) {
+    const countText = `${users.length} نفر`;
+    if (headerUsersCount) headerUsersCount.textContent = users.length;
+    if (onlineCountBadge) onlineCountBadge.textContent = countText;
+    if (modalUsersCount) modalUsersCount.textContent = countText;
+
+    const renderList = (container) => {
+        if (!container) return;
+        container.innerHTML = "";
+        users.forEach(u => {
+            const li = document.createElement("li");
+            li.className = "flex flex-col gap-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200 shadow-2xs";
+
+            let controls = "";
+            if (userRole === "teacher" && u.role !== "teacher") {
+                const micBtn = u.can_broadcast 
+                    ? `<button onclick="revokeBroadcast(${u.id})" class="text-[10px] px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-lg font-bold transition cursor-pointer">اجازه صوت و تصویر</button>`
+                    : `<button onclick="grantBroadcast(${u.id})" class="text-[10px] px-2 py-0.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg font-bold transition cursor-pointer">اجازه صوت و تصویر</button>`;
+
+                const boardBtn = u.can_draw
+                    ? `<button onclick="revokeBoard(${u.id})" class="text-[10px] px-2 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg font-bold transition cursor-pointer">لغو تخته</button>`
+                    : `<button onclick="grantBoard(${u.id})" class="text-[10px] px-2 py-0.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg font-bold transition cursor-pointer">اجازه تخته</button>`;
+
+                controls = `<div class="flex items-center gap-1">${micBtn}${boardBtn}</div>`;
+            } else if (u.role !== "teacher") {
+                const badges = [];
+                if (u.can_broadcast) badges.push(`<span class="text-[10px] text-blue-600 font-bold">صوت</span>`);
+                if (u.can_draw) badges.push(`<span class="text-[10px] text-emerald-600 font-bold">تخته</span>`);
+                controls = `<div class="flex items-center gap-1">${badges.join(' • ')}</div>`;
+            }
+
+            li.innerHTML = `
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full ${u.role === 'teacher' ? 'bg-blue-500' : 'bg-emerald-500'}"></span>
+                        <span class="font-bold text-slate-700">${u.name} ${u.id === currentUser.id ? '(شما)' : ''}</span>
+                    </div>
+                    ${controls}
+                </div>
+            `;
+            container.appendChild(li);
+        });
+    };
+
+    renderList(onlineUsersList);
+    renderList(modalUsersList);
+
+    users.forEach(u => {
+        if (canBroadcast && u.id !== currentUser.id && !peerConnections[u.id]) {
+            startBroadcastToPeer(u.id, u.role, u.name);
+        }
+    });
+}
+
+window.grantBroadcast = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "grant_broadcast", target_user_id: targetUserId }));
+    }
+};
+
+window.revokeBroadcast = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "revoke_broadcast", target_user_id: targetUserId }));
+    }
+};
+
+window.grantBoard = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "grant_board", target_user_id: targetUserId }));
+    }
+};
+
+window.revokeBoard = function(targetUserId) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: "revoke_board", target_user_id: targetUserId }));
+    }
+};
+
+// ==================== مدیریت چت ====================
+const messagesContainerEl = document.getElementById("messages-container");
 const chatForm = document.getElementById("chat-form");
 const chatInput = document.getElementById("chat-input");
-const onlineCount = document.getElementById("online-count");
-const onlineUsersList = document.getElementById("online-users-list");
 const btnRaiseHand = document.getElementById("btn-raise-hand");
 
 chatForm.addEventListener("submit", (e) => {
@@ -523,77 +990,25 @@ function addChatMessage(data) {
     `;
 
     msgDiv.appendChild(bubble);
-    messagesContainer.appendChild(msgDiv);
-    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    messagesContainerEl.appendChild(msgDiv);
+    messagesContainerEl.scrollTop = messagesContainerEl.scrollHeight;
 }
 
 function addSystemMessage(text) {
     const div = document.createElement("div");
     div.className = "text-center text-[11px] text-slate-500 py-1";
     div.textContent = text;
-    messagesContainer.appendChild(div);
-    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    messagesContainerEl.appendChild(div);
+    messagesContainerEl.scrollTop = messagesContainerEl.scrollHeight;
 }
 
 function addAlertMessage(text) {
     const div = document.createElement("div");
     div.className = "p-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs text-center font-bold";
     div.textContent = text;
-    messagesContainer.appendChild(div);
-    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    messagesContainerEl.appendChild(div);
+    messagesContainerEl.scrollTop = messagesContainerEl.scrollHeight;
 }
-
-function updateOnlineUsers(users) {
-    onlineCount.textContent = `${users.length} آنلاین`;
-    onlineUsersList.innerHTML = "";
-
-    users.forEach(u => {
-        const li = document.createElement("li");
-        li.className = "flex items-center justify-between p-2 rounded-xl bg-slate-50 border border-slate-100";
-
-        let controls = "";
-        if (userRole === "teacher" && u.role !== "teacher") {
-            if (u.can_broadcast) {
-                controls = `<button onclick="revokeBroadcast(${u.id})" class="text-[10px] px-2 py-0.5 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-lg font-bold transition cursor-pointer">لغو مجوز</button>`;
-            } else {
-                controls = `<button onclick="grantBroadcast(${u.id})" class="text-[10px] px-2 py-0.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg font-bold transition cursor-pointer">اجازه صحبت</button>`;
-            }
-        } else if (u.can_broadcast && u.role !== "teacher") {
-            controls = `<span class="text-[10px] text-emerald-600 font-bold">دارای مجوز</span>`;
-        }
-
-        li.innerHTML = `
-            <div class="flex items-center gap-2">
-                <span class="w-2 h-2 rounded-full ${u.role === 'teacher' ? 'bg-blue-500' : 'bg-emerald-500'}"></span>
-                <span class="font-bold text-slate-700">${u.name} ${u.id === currentUser.id ? '(شما)' : ''}</span>
-            </div>
-            <div>${controls}</div>
-        `;
-        onlineUsersList.appendChild(li);
-
-        if (canBroadcast && u.id !== currentUser.id && !peerConnections[u.id]) {
-            startBroadcastToPeer(u.id, u.role, u.name);
-        }
-    });
-}
-
-window.grantBroadcast = function(targetUserId) {
-    if (socket && socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({
-            type: "grant_broadcast",
-            target_user_id: targetUserId
-        }));
-    }
-};
-
-window.revokeBroadcast = function(targetUserId) {
-    if (socket && socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({
-            type: "revoke_broadcast",
-            target_user_id: targetUserId
-        }));
-    }
-};
 
 // ==================== پایش حضور و غیاب هوشمند ====================
 let isWindowFocused = document.hasFocus();
@@ -609,13 +1024,9 @@ function sendHeartbeat() {
     fetch(heartbeatUrl, { method: "POST" }).catch(() => {});
 }
 
-// ارسال بلافاصله در لود صفحه برای ثبت آنی ورود
 sendHeartbeat();
-
-// تکرار منظم هر ۵ ثانیه
 setInterval(sendHeartbeat, 5000);
 
-// ثبت رویداد خروج در هنگام بستن پنجره
 window.addEventListener("beforeunload", () => {
     if (currentUser && currentUser.id && classId) {
         const leaveUrl = `/api/attendance/leave?classroom_id=${classId}&user_id=${currentUser.id}`;
@@ -623,7 +1034,7 @@ window.addEventListener("beforeunload", () => {
     }
 });
 
-// کنترل مودال گزارش حضور و غیاب (ویژه استاد)
+// کنترل مودال گزارش حضور و غیاب استاد
 const btnAttendanceReport = document.getElementById("btn-attendance-report");
 const attendanceModal = document.getElementById("attendance-modal");
 const btnCloseModal = document.getElementById("btn-close-attendance-modal");
@@ -685,12 +1096,10 @@ async function loadAttendanceReport() {
     }
 }
 
-// دکمه خروجی PDF گزارش حضور و غیاب
 window.downloadAttendancePdfReport = function() {
     window.open(`/api/attendance/report/${classId}/pdf`, '_blank');
 };
 
-// رفع محدودیت اتوپلی صدا در مرورگر با اولین کلیک
 document.addEventListener("click", () => {
     const tVid = document.getElementById("teacher-video");
     const sVid = document.getElementById("student-video");
@@ -698,5 +1107,4 @@ document.addEventListener("click", () => {
     if (sVid && sVid.srcObject) sVid.play().catch(() => {});
 }, { once: true });
 
-// شروع اتصال وب‌سوکت
 connectWebSocket();
